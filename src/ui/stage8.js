@@ -118,7 +118,7 @@ export function refreshRightColumn(ui) {
   // one-time pointers (after the tutorial): pulse a ring on the Missions button, then (the first time an
   // event is live) on the Event button, until each is tapped
   const f = testFlags();
-  const free = (!f.noTutorial || f.hints) && !ui.modal && !ui.screen && !ui.tutorial?.active;
+  const free = (!f.noTutorial || f.hints) && !ui.modal && !ui.screen && !ui.tutorial?.active && !ui.tutorial?.tip;
   const hintId = !vis || !free ? null : !store.state.hints.missions ? 'missions' : (!store.state.hints.events && store.liveEvent() ? 'event' : null);
   const hint = hintId ? ui.rightBtns[hintId] : null;
   ui.hintTarget = hintId;

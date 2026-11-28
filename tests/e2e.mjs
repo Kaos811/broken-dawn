@@ -3812,10 +3812,31 @@ async function runStage8(url, label, takeShots) {
     await ctx.close();
     // --- one-time pointer on the Event button (first live event, after the Missions pointer)
     ({ ctx, page, errors } = await open({ width: 390, height: 844 }, { hints: true }));
-    const eh = await page.evaluate(async (t) => { const st = __BD.store; st.clock = () => t; st.skipTutorial(); st.state.hints.missions = true; for (let i = 0; i < 20; i++) { if (__BD.ui().hintTarget === 'event') return true; await new Promise((r) => setTimeout(r, 100)); } return __BD.ui().hintTarget; }, U(2026, 10, 7, 12));
-    check('first live event: a one-time pointer on the Event button', eh === true, String(eh));
+    const eh = await page.evaluate(async (t) => {
+      const st = __BD.store, u = __BD.ui();
+      st.clock = () => t; st.state.events.maxSeen = 0; st.eventsTick();
+      st.skipTutorial();
+      st.state.hints.missions = true;
+      st.state.hints.tip_infirmary = true;
+      st.state.hints.tip_research = true;
+      st.state.hints.tip_formation = true;
+      st.state.hints.tip_event = false;
+      // Stage 8 boots with noTutorial, which disables Lyra tips. Re-enable the tip
+      // system only — onboarding is already marked done by skipTutorial().
+      if (window.__BD_TEST) window.__BD_TEST.noTutorial = false;
+      u.tutorial.disabled = false;
+      u.closeModal(true); u.closeScreen();
+      if (u.worldMode) u.hideWorld();
+      for (let i = 0; i < 50; i++) {
+        const tstate = __BD.tutorial();
+        if (tstate.tip === 'event' && tstate.reach?.ok && tstate.target) return true;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return __BD.tutorial();
+    }, U(2026, 10, 7, 12));
+    check('first live event: a one-time pointer on the Event button', eh === true, JSON.stringify(eh));
     { const c = await page.evaluate(() => __BD.controls().find((c) => c.meta === 'q-event')); await page.mouse.click(c.x, c.y); await sleep(500); }
-    check('…tapping it opens the Events hub and clears the pointer', await page.evaluate(() => __BD.store.state.hints.events === true && !!__BD.ui().modal?.isEvents && __BD.ui().hintTarget === null));
+    check('…tapping it opens the Events hub and clears the pointer', await page.evaluate(() => __BD.store.state.hints.events === true && !!__BD.ui().modal?.isEvents && !__BD.ui().tutorial?.tip && __BD.ui().hintTarget === null));
     await ctx.close();
 
     // ---------------------------------------------------------------- C. Balance: a fully active week

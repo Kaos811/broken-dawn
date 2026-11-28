@@ -83,11 +83,22 @@ function isPlayerSheet(ui) {
   const m = ui.modal;
   return !!(m && (m.isMore || m.isMissions || m.isEvents || m.isExchange || m.isEventSummary));
 }
-function clearIdleSheets(ui) {
-  if (ui.modal && !ui.modal.isSpeedUp && !isPlayerSheet(ui)) ui.closeModal(true);
-  if (ui.screen) ui.closeScreen();
-  if (ui.panelOpenFor || (ui.panel?.visible && ui.panel.active)) ui.closePanel(true);
-  if (ui.worldMode) ui.hideWorld();
+function clearIdleSheets(ui, keep = {}) {
+  if (ui.modal && !ui.modal.isSpeedUp && !isPlayerSheet(ui) && !keep.modal) ui.closeModal(true);
+  if (ui.screen && ui.screen.id !== keep.screen) ui.closeScreen();
+  if ((ui.panelOpenFor || (ui.panel?.visible && ui.panel.active)) && ui.panelOpenFor !== keep.panel) ui.closePanel(true);
+  if (ui.worldMode && !keep.world) ui.hideWorld();
+}
+function eventTipText() {
+  const live = store.liveEvent();
+  const name = live ? (store.eventInfo(live)?.def?.name ?? 'Events') : 'Events';
+  if (live?.type === 'riftHunt') {
+    return 'Rift Hunt is a weekend event. Defeat creatures on the World map for points; milestones pay Energy, Cores, speed-ups and Rift Marks. Tap Rift Hunt to see the track.';
+  }
+  if (live?.type === 'beaconSurge') {
+    return 'Beacon Surge is a midweek event. Finish upgrades, research and training for points; milestones pay Energy, Cores, speed-ups and Rift Marks. Tap Beacon Surge to see the track.';
+  }
+  return `${name} is a timed event. Score points for milestones of Energy, Cores, speed-ups and Rift Marks. Tap ${name} to see the track.`;
 }
 const readyTroops = () => TROOP_IDS.reduce((n, t) => n + store.readyCount(t), 0);
 
@@ -192,21 +203,23 @@ export const STEPS = [
   { id: 'story', face: 'neutral', title: 'Broken Dawn', body: '', done: () => false, target: () => null },
   {
     id: 'beacon', face: 'neutral', title: 'Relight the Beacon',
-    body: "Commander, the Beacon is our last light. Tap it to wake it up.",
+    body: 'The Beacon is our last light: it makes Energy and charges upgrades. Tap it to wake it up.',
+    enter: (ui) => clearIdleSheets(ui),
     done: (ui) => ui.panelOpenFor === BEACON.id,
     target: (ui) => goBase(ui) ?? (ui.panelOpenFor ? null : buildingPos(ui, BEACON.id)),
     after: (ui) => { ui.closePanel?.(true); ui.scene.get('Base')?.relightFx?.(); ui.tutorial.celebrate({ art: 'ob-victory-banner', title: 'The Beacon burns again', sub: 'It makes Energy and charges your upgrades.', quick: true }); },
   },
   {
     id: 'rebuild', face: 'determined', title: 'Rebuild the Barracks',
-    body: 'Our Barracks is in ruins. Tap it, then Upgrade to rebuild it.',
-    enter: () => ensureEnergy(store.upgradeInfo('barracks').cost + 50),
+    body: 'The Barracks trains our troops, but it is in ruins. Tap it, then Upgrade to rebuild it.',
+    enter: (ui) => { ensureEnergy(store.upgradeInfo('barracks').cost + 50); clearIdleSheets(ui, { panel: 'barracks' }); },
     done: () => store.state.construction.some((j) => j.id === 'barracks') || store.state.buildings.barracks.level > 1,
     target: (ui) => goBase(ui) ?? (ui.panelOpenFor === 'barracks' ? present(ui, findButton(ui, (o) => o === ui.pUpgrade && o.isEnabled())) : buildingPos(ui, 'barracks')),
   },
   {
     id: 'finish', face: 'smile', title: 'Finish it free',
-    body: () => (store.canFreeFinish({ kind: 'build', id: 'barracks' }) ? 'Jobs under 5 minutes finish free. Tap Free!' : 'The builders are on it…'),
+    body: () => (store.canFreeFinish({ kind: 'build', id: 'barracks' }) ? 'Jobs with under 5 minutes left finish free. Tap Free to finish the Barracks now.' : 'The builders are on it…'),
+    enter: (ui) => clearIdleSheets(ui, { panel: 'barracks' }),
     done: () => store.state.buildings.barracks.level > 1,
     target: (ui) => {
       if (ui.modal?.isSpeedUp) return present(ui, findButton(ui, (o) => o.chip === 'su-free' && o.isEnabled()));
@@ -221,10 +234,11 @@ export const STEPS = [
       ? (Object.keys(store.state.training).some((id) => store.canFreeFinish({ kind: 'lane', id }))
         ? 'Under 5 minutes left finishes free. Tap Free!'
         : 'Training… our Sentinels will be ready in a moment.')
-      : 'Open Troops and train 10 Sentinels (x10).'),
+      : 'Sentinels are our front-line troops. Open Troops and train 10 of them (x10).'),
     enter: (ui) => {
       ensureEnergy(300);
       if (!store.state.hints.tutTrainGift) { store.state.hints.tutTrainGift = true; store.grantItems(TUTORIAL.trainGift); store.save(); ui.toast('New: Items. Here are 3× 1m Speed-ups.', 2400); }
+      clearIdleSheets(ui, { screen: 'troops' });
     },
     done: () => store.state.troops.sentinel >= 10 && store.lane('sentinel').count === 0,
     // Fallback if the player never taps Free: training still runs at the tutorial's 3x speed.
@@ -243,7 +257,7 @@ export const STEPS = [
   },
   {
     id: 'squad', face: 'smile', title: 'Squad Alpha', cont: 'Continue',
-    body: "I've formed Squad Alpha with your Sentinels. They're ready to march.",
+    body: "I've formed Squad Alpha with your Sentinels. Squads are how we march on hunts. They're ready.",
     enter: () => {
       if (readyTroops() < 1) store.state.troops.sentinel += 10;
       const sq = store.state.squads.alpha;
@@ -259,8 +273,8 @@ export const STEPS = [
   },
   {
     id: 'hunt', face: 'determined', title: 'First hunt',
-    body: () => (store.world.marches().some((m) => m.owner === 'local') ? 'Squad Alpha is marching…' : 'A Scuttler is right outside. Open World, tap it, then Attack.'),
-    enter: (ui, t) => { t.mark = huntTotal(); if (store.state.hunt.stamina < 10) store.state.hunt.stamina = 10; },
+    body: () => (store.world.marches().some((m) => m.owner === 'local') ? 'Squad Alpha is marching…' : 'World hunts spend Stamina and pay Energy, Alloy and Shards. A Scuttler is right outside: open World, tap it, then Attack.'),
+    enter: (ui, t) => { t.mark = huntTotal(); if (store.state.hunt.stamina < 10) store.state.hunt.stamina = 10; clearIdleSheets(ui, { world: true }); },
     done: (ui, t) => huntTotal() > (t.mark ?? Infinity) && !ui.replay,
     // The march and the battle report have nothing to tap. A missing creature is not this wait.
     hold: (ui) => !!ui.reveal || !!ui.replay || store.world.marches().some((m) => m.owner === 'local'),
@@ -278,8 +292,8 @@ export const STEPS = [
   },
   {
     id: 'recruit', face: 'excited', title: 'Recruit a leader',
-    body: 'Beacon Cores call leaders to our side. Open the Armory and Pull x1, it is on me.',
-    enter: () => { if (store.state.resources.cores < 1) store.state.resources.cores = 1; },
+    body: 'Beacon Cores recruit leaders, who boost a squad. Open the Armory and Pull x1, it is on me.',
+    enter: (ui) => { if (store.state.resources.cores < 1) store.state.resources.cores = 1; clearIdleSheets(ui, { screen: 'armory' }); },
     done: (ui) => !!store.state.leaders[TUTORIAL.firstPull] && !ui.reveal,
     target: (ui) => {
       if (ui.reveal) return null;
@@ -296,10 +310,11 @@ export const STEPS = [
   },
   {
     id: 'beacon2', face: 'excited', title: 'Beacon Lv 2',
-    body: () => (store.constructionJob(BEACON.id) ? 'Almost there. Tap Free to finish it!' : 'The Beacon is fully charged. Tap it, then Upgrade.'),
-    enter: () => {
+    body: () => (store.constructionJob(BEACON.id) ? 'Almost there. Tap Free to finish the upgrade!' : 'The Beacon is fully charged. Upgrade to Lv 2 to unlock Squads, Missions and more. Tap it, then Upgrade.'),
+    enter: (ui) => {
       if (!store.constructionJob(BEACON.id)) store.state.beacon.charge = BEACON.maxCharge;
       ensureEnergy(store.upgradeInfo(BEACON.id).cost + 50);
+      clearIdleSheets(ui, { panel: BEACON.id });
     },
     done: () => store.state.beacon.level >= 2,
     target: (ui) => {
@@ -353,8 +368,34 @@ const TIPS = [
       return findButton(ui, (o) => o.chip === 'q-healing');
     },
   },
-  { id: 'research', when: () => store.archiveUnlocked(), text: 'Beacon Lv 3 opens the Archive. Research there gives permanent bonuses.', target: (ui) => findButton(ui, (o) => o.chip === 'q-research') },
-  { id: 'formation', when: (ui) => ui.screen?.id === 'squads', text: 'Edit Formation lets you choose which troops fill each line of a squad.', target: (ui) => findButton(ui, (o) => label(o) === 'Edit Formation') },
+  {
+    id: 'research',
+    when: (ui) => store.archiveUnlocked() && !isPlayerSheet(ui) && !ui.reveal && !ui.replay,
+    text: 'Beacon Lv 3 opens the Archive. Research there gives permanent bonuses. Tap Research to begin.',
+    enter: (ui) => clearIdleSheets(ui),
+    target: (ui) => {
+      if (isPlayerSheet(ui) || ui.reveal || ui.replay) return null;
+      return findButton(ui, (o) => o.chip === 'q-research');
+    },
+  },
+  {
+    id: 'formation',
+    when: (ui) => ui.screen?.id === 'squads',
+    text: 'Edit Formation lets you choose which troops fill each line of a squad. Tap it to set your lineup.',
+    target: (ui) => findButton(ui, (o) => label(o) === 'Edit Formation'),
+  },
+  {
+    id: 'event',
+    when: (ui) => store.missionsUnlocked() && store.state.hints.missions === true && store.liveEvent() && !isPlayerSheet(ui) && !ui.reveal && !ui.replay,
+    text: () => eventTipText(),
+    enter: (ui) => clearIdleSheets(ui),
+    target: (ui) => {
+      if (ui.modal?.isEvents) return null;
+      if (isPlayerSheet(ui) || ui.reveal || ui.replay) return null;
+      if (goBase(ui)) return goBase(ui);
+      return present(ui, findButton(ui, (o) => o.chip === 'q-event' && o.visible));
+    },
+  },
 ];
 function nextGoal() {
   const lv = store.state.beacon.level;
@@ -670,6 +711,8 @@ export class Tutorial {
       }
     }
     if (this.celebrating) return;
+    // Opening the Events hub is the action this tip asked for; dismiss it so the sheet is clear.
+    if (this.tip?.id === 'event' && ui.modal?.isEvents) { this.endTip(); return; }
     const h = store.state.hints;
     if (!this.tip) {
       if (ui.reveal || ui.replay || (ui.modal && !ui.modal.isMore)) return;
@@ -712,7 +755,7 @@ export class Tutorial {
     store.state.hints[`tip_${T.id}`] = true; store.save();
     this.setFace('smile');
     this.title.setText('A tip from Lyra');
-    this.body.setText(T.text);
+    this.body.setText(typeof T.text === 'function' ? T.text() : T.text);
     this.cont.chip = 'tutorial-continue';
     this.cont.setLabel?.('Got it'); this.cont.setVisible(true); this.skip.setVisible(false);
     this.fitCard();
