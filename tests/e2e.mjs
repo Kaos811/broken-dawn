@@ -3824,6 +3824,17 @@ async function runStage8(url, label, takeShots) {
       const st = __BD.store, by = {};
       st.on('cores', (n, src) => { by[src] = (by[src] ?? 0) + n; });
       st.skipTutorial();
+      // Boot already recorded today's missions day and events.maxSeen. Jumping the
+      // clock back to t0 would look like a rewind, so missions would not reset and
+      // events would stay on the current week. Start the pretend week clean, the
+      // same way the Events checks above clear maxSeen before changing the clock.
+      st.clock = () => t0;
+      st.state.missions = { day: null, progress: {}, claimed: [], chests: [] };
+      st.state.daily = { lastDay: null, streak: 0 };
+      st.state.events.maxSeen = 0;
+      st.state.events.byId = {};
+      st.missionsRoll();
+      st.eventsTick();
       const marks = [];
       for (let d = 0; d < 7; d++) {
         const t = t0 + d * 864e5; st.clock = () => t; st.missionsRoll(); st.eventsTick();
