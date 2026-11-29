@@ -1564,8 +1564,8 @@ export default class UIScene extends Phaser.Scene {
         const gy = testing ? r.y + 880 : r.y + 800;
         sectionHeader(this, c, x0, gy, 'GAME', { w: r.w - 64 });
         c.add(text(this, x0, gy + 36, testing
-          ? 'Broken Dawn · v0.15.0\nThis is the tutorial test save. Reset clears only this test. Your real base stays as it was.'
-          : 'Broken Dawn · v0.15.0 (stage 20: Ants-style map labels + living creatures)\nProgress saves automatically on this device. PvP: coming later.\nReset Save erases everything: base, troops, squads, leaders, gear,\nresearch and the world.', 17, PALETTE.textDim, { lineSpacing: 5 }));
+          ? 'Broken Dawn · v0.16.0\nThis is the tutorial test save. Reset clears only this test. Your real base stays as it was.'
+          : 'Broken Dawn · v0.16.0 (tutorial walkthrough)\nProgress saves automatically on this device. PvP: coming later.\nReset Save erases everything: base, troops, squads, leaders, gear,\nresearch and the world.', 17, PALETTE.textDim, { lineSpacing: 5 }));
         const rs = button(this, r.x + r.w / 2, gy + 196, 300, 64, testing ? 'Reset test save' : 'Reset Save', () => this.confirmReset(), { style: 'danger', size: 22 }); c.add(rs);
         this.refreshSettings = () => {
           if (!c.active) { this.refreshSettings = null; return; }
