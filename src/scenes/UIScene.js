@@ -137,6 +137,59 @@ export default class UIScene extends Phaser.Scene {
       this.time.delayedCall(off && off.energy >= 1 ? 5200 : 500, () => this.toast('New: sound, music and a tutorial. Replay the tutorial any time from More → Settings.', 4200));
     }
     this.panelTimer = 0;
+    this.time.delayedCall(240, () => this.openWorldPreview());
+  }
+
+  // ?tab=world opens the map when World is unlocked. ?preview=world also finishes
+  // the tutorial on this boot's save, seeds a small squad, and starts a slow nearby
+  // march so a preview link can show living creatures and a column right away.
+  openWorldPreview() {
+    if (typeof location === 'undefined') return;
+    const q = new URLSearchParams(location.search);
+    const preview = q.get('preview') === 'world';
+    if (!preview && q.get('tab') !== 'world') return;
+    if (preview && !store.state.tutorial.done) store.skipTutorial();
+    if (!this.unlocked('world')) return;
+    if (preview) {
+      const st = store.state;
+      if ((st.troops.sentinel ?? 0) < 10) st.troops.sentinel = 10;
+      if (st.hunt.stamina < 20) st.hunt.stamina = 20;
+      const sq = st.squads.alpha;
+      if (sq && !sq.lines.some((l) => l.type && l.count > 0)) {
+        const n = Math.min(10, store.availableFor('sentinel', 'alpha'));
+        if (n > 0) {
+          const lines = sq.lines.map((l, i) => (i === 0 ? { type: 'sentinel', count: n } : { type: null, count: 0 }));
+          store.saveFormation('alpha', lines);
+        }
+      }
+    }
+    this.onTab('world');
+    if (!preview) return;
+    const tryMarch = (attempt) => {
+      const home = store.basePos();
+      const maxL = store.maxAttackLevel();
+      const dOf = (e) => Math.hypot(e.x - home.x, e.y - home.y);
+      const cre = store.creatures().filter((e) => !e.busy && !CREATURES[e.type]?.rallyOnly && e.level <= maxL);
+      cre.sort((a, b) => dOf(a) - dOf(b));
+      const mid = cre.filter((e) => dOf(e) >= 5 && dOf(e) <= 12);
+      const tgt = mid[0] ?? cre[1] ?? cre[0];
+      const ws = this.scene.get('World');
+      if (!tgt || !ws) {
+        if (attempt < 10) this.time.delayedCall(300, () => tryMarch(attempt + 1));
+        return;
+      }
+      const r = store.attack('alpha', tgt.id);
+      if (r.ok && r.march) {
+        r.march.travel = Math.max(r.march.travel, 14);
+        r.march.back = Math.max(r.march.back, 14);
+        const d = Math.max(6, dOf(tgt));
+        const z = Math.min(0.7, Math.max(0.5, 6.2 / d));
+        ws.focusTile((home.x + tgt.x) / 2, (home.y + tgt.y) / 2, z, 80);
+      } else if (attempt < 10) {
+        this.time.delayedCall(300, () => tryMarch(attempt + 1));
+      } else if (r.reason) this.toast(r.reason, 2000);
+    };
+    this.time.delayedCall(500, () => tryMarch(0));
   }
 
   openMissions() { return openMissions(this); }
