@@ -172,19 +172,25 @@ export default class UIScene extends Phaser.Scene {
       const cre = store.creatures().filter((e) => !e.busy && !CREATURES[e.type]?.rallyOnly && e.level <= maxL);
       cre.sort((a, b) => dOf(a) - dOf(b));
       const mid = cre.filter((e) => dOf(e) >= 5 && dOf(e) <= 12);
-      const tgt = mid[0] ?? cre[1] ?? cre[0];
+      const scuttlers = store.creatures().filter((e) => e.type === 'scuttler' && !e.busy);
+      scuttlers.sort((a, b) => dOf(a) - dOf(b));
+      const focus = scuttlers.find((e) => dOf(e) >= 4 && dOf(e) <= 12) ?? scuttlers[0];
+      // March a non-Scuttler when we can, so the walking Scuttler stays in frame.
+      const tgt = mid.find((e) => e.type !== 'scuttler') ?? mid[0] ?? cre[1] ?? cre[0];
       const ws = this.scene.get('World');
-      if (!tgt || !ws) {
+      if (!(focus || tgt) || !ws) {
         if (attempt < 10) this.time.delayedCall(300, () => tryMarch(attempt + 1));
         return;
       }
+      const look = focus ?? tgt;
+      const aim = () => ws.focusTile(look.x, look.y, 0.8, 150);
+      aim();
+      this.time.delayedCall(700, aim);
+      if (!tgt) return;
       const r = store.attack('alpha', tgt.id);
       if (r.ok && r.march) {
         r.march.travel = Math.max(r.march.travel, 14);
         r.march.back = Math.max(r.march.back, 14);
-        const d = Math.max(6, dOf(tgt));
-        const z = Math.min(0.7, Math.max(0.5, 6.2 / d));
-        ws.focusTile((home.x + tgt.x) / 2, (home.y + tgt.y) / 2, z, 80);
       } else if (attempt < 10) {
         this.time.delayedCall(300, () => tryMarch(attempt + 1));
       } else if (r.reason) this.toast(r.reason, 2000);

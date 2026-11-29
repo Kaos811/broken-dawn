@@ -10,6 +10,7 @@ import crHound from '../art/world/creatures/cr-hound.webp';
 import crGolem from '../art/world/creatures/cr-golem.webp';
 import crWyrm from '../art/world/creatures/cr-wyrm.webp';
 import crBehemoth from '../art/world/creatures/cr-behemoth.webp';
+import { RIG_PART_URLS } from '../world/creatureRig.js';
 const CR_ART = { scuttler: crScuttler, drone: crDrone, hound: crHound, golem: crGolem, wyrm: crWyrm, behemoth: crBehemoth };
 // stage 19: rally art (banner on a rallying base, crossed-swords emblem, 5 trophies: bronze..dawn)
 const RALLY_ART = import.meta.glob('../art/rally/*.webp', { eager: true, import: 'default' });
@@ -89,6 +90,7 @@ export default class BootScene extends Phaser.Scene {
       this.load.image(m ? `trophy-${TROPHY_IDS[m[1] - 1]}` : n, url);
     }
     for (const [id, url] of Object.entries(CR_ART)) this.load.image(`cr-${id}`, url); // painted map monsters (256x256)
+    for (const [key, url] of Object.entries(RIG_PART_URLS)) this.load.image(key, url);
   }
 
   create() {

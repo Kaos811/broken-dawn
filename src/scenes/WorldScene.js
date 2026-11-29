@@ -7,6 +7,7 @@ import { LOCAL_OWNER, BASE_ID, CENTER, dist } from '../world/worldState.js';
 import { attachLeadIcon } from '../ui/widgets.js';
 import { FONT, TITLE_FONT } from '../ui/fonts.js';
 import { LevelTag, BasePlate } from '../ui/levelTag.js';
+import { hasCreatureRig, buildCreatureRig, tickCreatureRig, hideCreatureRig, destroyCreatureRig, RIG_CAP, RIG_MIN_ZOOM } from '../world/creatureRig.js';
 
 const T = WORLD.tile;
 const SIZE = WORLD.size * T;
@@ -356,7 +357,7 @@ export default class WorldScene extends Phaser.Scene {
         if (boss) shimmer = this.add.image(img.x, img.y, `cr-${e.type}`).setOrigin(0.5, 0.97).setScale(base).setBlendMode('ADD').setTint(0x2fe0c8).setAlpha(0).setDepth(img.depth + 0.0001);
         const badge = this.levelTag(p.x, fy + 16, { depth: 11, min: 0.33 });
         const lock = this.add.text(p.x + 30, p.y - 54, '', { fontSize: '1px' }).setVisible(false); // kept for old hooks; the lock is drawn in the tag
-        s = { img, badge, lock, lair, shadow, shimmer, e, base, x0: img.x, y0: img.y, sx0: shadow.scaleX, sy0: shadow.scaleY, shx0: shadow.x, shy0: shadow.y, idle: newIdle(e.type), roam: newRoam(e.type, e.id) };
+        s = { img, badge, lock, lair, shadow, shimmer, e, base, x0: img.x, y0: img.y, sx0: shadow.scaleX, sy0: shadow.scaleY, shx0: shadow.x, shy0: shadow.y, idle: newIdle(e.type), roam: newRoam(e.type, e.id), rig: hasCreatureRig(e.type) ? buildCreatureRig(this, e.type, hash32(e.id)) : null };
         this.crSprites.set(e.id, s);
         if (!force) { img.setAlpha(0); this.tweens.add({ targets: img, alpha: 1, duration: 500 }); }
       }
@@ -369,7 +370,7 @@ export default class WorldScene extends Phaser.Scene {
       s.img.setTint(locked ? 0x9a9a9a : 0xffffff);
     }
     this.syncNodes(force);
-    for (const [id, s] of this.crSprites) if (!live.has(id)) { s.img.destroy(); s.badge.destroy(); s.lock.destroy(); s.lair.destroy(); s.shadow.destroy(); s.shimmer?.destroy(); this.crSprites.delete(id); if (this.selected === id) this.select(null); }
+    for (const [id, s] of this.crSprites) if (!live.has(id)) { destroyCreatureRig(s.rig); s.img.destroy(); s.badge.destroy(); s.lock.destroy(); s.lair.destroy(); s.shadow.destroy(); s.shimmer?.destroy(); this.crSprites.delete(id); if (this.selected === id) this.select(null); }
   }
 
   // Stage 16: Alloy nodes: full crystal, drained stump, or the gathering camp while a squad mines it.
@@ -676,27 +677,59 @@ export default class WorldScene extends Phaser.Scene {
       for (const s of this.crSprites.values()) {
         const vis = s.x0 > v.x - m && s.x0 < v.right + m && s.y0 > v.y - m && s.y0 < v.bottom + m;
         s.img.setVisible(vis); s.shadow.setVisible(vis); s.shimmer?.setVisible(vis);
+        hideCreatureRig(s.rig);
         if (!vis) continue;
-        s.img.setScale(s.base, s.base).setPosition(s.x0, s.y0).setRotation(0).setFlipX(false);
+        s.img.setAlpha(1).setScale(s.base, s.base).setPosition(s.x0, s.y0).setRotation(0).setFlipX(false);
         s.shadow.setPosition(s.shx0 ?? s.x0, s.shy0 ?? s.y0).setScale(s.sx0, s.sy0).setAlpha(0.5);
         if (s.shimmer) s.shimmer.setScale(s.base, s.base).setPosition(s.x0, s.y0).setFlipX(false);
       }
       return;
     }
+    // Pick the nearest on-screen riggable creatures to fully tick (LOD + cap).
+    const useRig = this.zl >= RIG_MIN_ZOOM;
+    const candidates = [];
+    for (const s of this.crSprites.values()) {
+      if (!s.rig || !useRig) continue;
+      const vis = s.x0 > v.x - m && s.x0 < v.right + m && s.y0 > v.y - m && s.y0 < v.bottom + m;
+      if (vis) candidates.push(s);
+    }
+    if (candidates.length > RIG_CAP) {
+      const cx = (v.x + v.right) / 2, cy = (v.y + v.bottom) / 2;
+      candidates.sort((a, b) => (a.x0 - cx) ** 2 + (a.y0 - cy) ** 2 - ((b.x0 - cx) ** 2 + (b.y0 - cy) ** 2));
+      candidates.length = RIG_CAP;
+    }
+    const rigSet = new Set(candidates);
     for (const s of this.crSprites.values()) {
       const vis = s.x0 > v.x - m && s.x0 < v.right + m && s.y0 > v.y - m && s.y0 < v.bottom + m;
       s.img.setVisible(vis); s.shadow.setVisible(vis); s.shimmer?.setVisible(vis);
-      if (!vis) continue;
+      if (!vis) { hideCreatureRig(s.rig); continue; }
       this.idleAnimated++;
       if (!s.roam) s.roam = newRoam(s.e.type, s.e.id);
       const threat = this.marchDirToward(s);
+      const px = s.roam.x, py = s.roam.y;
       tickRoam(s.roam, dt, threat);
       const q = idlePose(s.idle, t, dt);
-      const step = s.roam.walking ? Math.sin(t * 8 + s.idle.ph) * 1.4 : 0;
+      const stepping = s.roam.walking;
+      const step = (!s.rig || !rigSet.has(s)) && stepping ? Math.sin(t * 8 + s.idle.ph) * 1.4 : 0;
       const x = s.x0 + s.roam.x + q.dx;
       const y = s.y0 + s.roam.y + q.dy + step;
-      s.img.setScale(s.base * q.sx, s.base * q.sy).setPosition(x, y).setRotation(q.ang).setFlipX(s.roam.face < 0);
-      s.img.setDepth(10 + y / SIZE);
+      const vx = (s.roam.x - px) / Math.max(dt, 1e-4);
+      const vy = (s.roam.y - py) / Math.max(dt, 1e-4);
+      const locked = s.img.tintTopLeft !== 0xffffff && s.img.tintTopLeft !== 16777215;
+      const tint = locked ? 0x9a9a9a : 0xffffff;
+      if (s.rig && rigSet.has(s)) {
+        let wantTh = null;
+        if (threat) wantTh = threat < 0 ? Math.PI : 0;
+        else if (stepping && (Math.abs(vx) > 2 || Math.abs(vy) > 2)) wantTh = Math.atan2(vy, vx);
+        tickCreatureRig(s.rig, { x, y, vx, vy, walking: stepping, dt, wantTh, tint, depth: 10 + y / SIZE });
+        // Keep the billboard in the breathe test and pick() box, but hide it under the rig.
+        s.img.setAlpha(0).setScale(s.base * q.sx, s.base * q.sy).setPosition(x, y).setRotation(0).setFlipX(false);
+        s.img.setDepth(10 + y / SIZE);
+      } else {
+        hideCreatureRig(s.rig);
+        s.img.setAlpha(1).setScale(s.base * q.sx, s.base * q.sy).setPosition(x, y).setRotation(q.ang).setFlipX(s.roam.face < 0);
+        s.img.setDepth(10 + y / SIZE);
+      }
       s.shadow.setPosition((s.shx0 ?? s.x0) + s.roam.x + q.dx, (s.shy0 ?? s.y0) + s.roam.y).setDepth(9.99 + y / SIZE);
       s.shadow.setScale(s.sx0 * q.sh * (1 + (q.sx - 1)), s.sy0 * q.sh).setAlpha(0.5 * (0.85 + 0.15 * q.sh));
       if (s.shimmer) s.shimmer.setScale(s.img.scaleX, s.img.scaleY).setPosition(s.img.x, s.img.y).setFlipX(s.roam.face < 0).setAlpha(0.07 + 0.07 * Math.sin(TAU * t / 2.7 + s.idle.ph)).setDepth(s.img.depth + 0.0001);
