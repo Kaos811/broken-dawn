@@ -1,5 +1,5 @@
 // Stage 13: the new-player first 10 minutes. Ten action-driven steps narrated by Lyra (painted busts in a
-// speech bubble), with a soft spotlight and a gauntlet pointer on the one thing to tap. Each step advances
+// speech bubble), with a soft spotlight and a painted index-finger pointer on the one thing to tap. Each step advances
 // only when the player actually does it (detected from game state). HUD parts stay hidden until their
 // step introduces them (ui.unlocked(id), see TUTORIAL.unlockAt). Painted celebrations mark the milestones.
 // Skip (with a confirm) unlocks everything and pays the completion reward. After it: a "Next goal" chip and
@@ -77,6 +77,29 @@ function buildingPos(ui, id) {
   return null;
 }
 const goBase = (ui) => (ui.worldMode || ui.screen ? tab(ui, 'base') : null);
+// Close leftover sheets so a later step or tip points at a clear target, not at a closed overlay.
+// Leave player-opened sheets (More, Missions, Events, Exchange) alone.
+function isPlayerSheet(ui) {
+  const m = ui.modal;
+  return !!(m && (m.isMore || m.isMissions || m.isEvents || m.isExchange || m.isEventSummary));
+}
+function clearIdleSheets(ui, keep = {}) {
+  if (ui.modal && !ui.modal.isSpeedUp && !isPlayerSheet(ui) && !keep.modal) ui.closeModal(true);
+  if (ui.screen && ui.screen.id !== keep.screen) ui.closeScreen();
+  if ((ui.panelOpenFor || (ui.panel?.visible && ui.panel.active)) && ui.panelOpenFor !== keep.panel) ui.closePanel(true);
+  if (ui.worldMode && !keep.world) ui.hideWorld();
+}
+function eventTipText() {
+  const live = store.liveEvent();
+  const name = live ? (store.eventInfo(live)?.def?.name ?? 'Events') : 'Events';
+  if (live?.type === 'riftHunt') {
+    return 'Rift Hunt is a weekend event. Defeat creatures on the World map for points; milestones pay Energy, Cores, speed-ups and Rift Marks. Tap Rift Hunt to see the track.';
+  }
+  if (live?.type === 'beaconSurge') {
+    return 'Beacon Surge is a midweek event. Finish upgrades, research and training for points; milestones pay Energy, Cores, speed-ups and Rift Marks. Tap Beacon Surge to see the track.';
+  }
+  return `${name} is a timed event. Score points for milestones of Energy, Cores, speed-ups and Rift Marks. Tap ${name} to see the track.`;
+}
 const readyTroops = () => TROOP_IDS.reduce((n, t) => n + store.readyCount(t), 0);
 
 
@@ -133,26 +156,70 @@ function present(ui, hit) {
   return point(hit);
 }
 
+// Pointer sits above every tutorial-relevant overlay (building panels 10, screens 50,
+// modals 100, reveals 300, story 600, celebrations 700, loot flies 710). The TEST
+// MODE banner stays above it at 820.
+const SPOT_DEPTH = 790;
+const POINTER_DEPTH = 800;
+const HAND_DEPTH = 805;
+const CARD_DEPTH = 810;
+// Painted index-finger hand from the walkthrough mockup (ee0fc46). Display width
+// matches the mockup's 56 CSS px on a 390-wide phone: 56 * (720 / 390) ≈ 103.
+const HAND_DISPLAY_W = 104;
+const HAND_ORIGIN_X = 0.5;
+const HAND_ORIGIN_Y = 1; // index fingertip is at the bottom-center of the painting
+
+function inContainer(o, root) {
+  if (!root || !o) return false;
+  for (let p = o; p; p = p.parentContainer) if (p === root) return true;
+  return false;
+}
+
+const POPUP_ACTION = /^(Free|Upgrade|Collect|Claim|Continue|Reveal All|Got it|Speed Up|Train\b|x10)|Assign|Pull x1/i;
+
+// Button on an open pop-up (celebration, reveal, report, speed-up, and so on).
+// Returns null for the Skip-tutorial confirm so the finger does not aim at Skip.
+function popupAction(ui, tut) {
+  if (ui.modal && findButton(ui, (o) => label(o) === 'Keep going' && inContainer(o, ui.modal))) return null;
+  const pick = (pred) => present(ui, findButton(ui, (o) => o.isEnabled() && pred(o)));
+  if (tut.celebrating) {
+    return pick((o) => o.chip === 'celebrate-btn' || o.chip === 'celebrate-continue');
+  }
+  if (ui.reveal) {
+    return pick((o) => inContainer(o, ui.reveal) && /^(Continue|Reveal All)$/.test(label(o)));
+  }
+  if (ui.replay) {
+    return pick((o) => inContainer(o, ui.replay) && /^(Continue|Skip)$/.test(label(o)));
+  }
+  if (ui.modal) {
+    return pick((o) => inContainer(o, ui.modal) && POPUP_ACTION.test(label(o)))
+      ?? pick((o) => inContainer(o, ui.modal) && !/^(Close|Cancel|✕|Keep going|Later)$/i.test(label(o)));
+  }
+  return null;
+}
+
 // Step list. face = Lyra's expression; body may be a function (live text); cont = shows a Continue button.
 export const STEPS = [
   { id: 'story', face: 'neutral', title: 'Broken Dawn', body: '', done: () => false, target: () => null },
   {
     id: 'beacon', face: 'neutral', title: 'Relight the Beacon',
-    body: "Commander, the Beacon is our last light. Tap it to wake it up.",
+    body: 'The Beacon is our last light: it makes Energy and charges upgrades. Tap it to wake it up.',
+    enter: (ui) => clearIdleSheets(ui),
     done: (ui) => ui.panelOpenFor === BEACON.id,
     target: (ui) => goBase(ui) ?? (ui.panelOpenFor ? null : buildingPos(ui, BEACON.id)),
     after: (ui) => { ui.closePanel?.(true); ui.scene.get('Base')?.relightFx?.(); ui.tutorial.celebrate({ art: 'ob-victory-banner', title: 'The Beacon burns again', sub: 'It makes Energy and charges your upgrades.', quick: true }); },
   },
   {
     id: 'rebuild', face: 'determined', title: 'Rebuild the Barracks',
-    body: 'Our Barracks is in ruins. Tap it, then Upgrade to rebuild it.',
-    enter: () => ensureEnergy(store.upgradeInfo('barracks').cost + 50),
+    body: 'The Barracks trains our troops, but it is in ruins. Tap it, then Upgrade to rebuild it.',
+    enter: (ui) => { ensureEnergy(store.upgradeInfo('barracks').cost + 50); clearIdleSheets(ui, { panel: 'barracks' }); },
     done: () => store.state.construction.some((j) => j.id === 'barracks') || store.state.buildings.barracks.level > 1,
     target: (ui) => goBase(ui) ?? (ui.panelOpenFor === 'barracks' ? present(ui, findButton(ui, (o) => o === ui.pUpgrade && o.isEnabled())) : buildingPos(ui, 'barracks')),
   },
   {
     id: 'finish', face: 'smile', title: 'Finish it free',
-    body: () => (store.canFreeFinish({ kind: 'build', id: 'barracks' }) ? 'Jobs under 5 minutes finish free. Tap Free!' : 'The builders are on it…'),
+    body: () => (store.canFreeFinish({ kind: 'build', id: 'barracks' }) ? 'Jobs with under 5 minutes left finish free. Tap Free to finish the Barracks now.' : 'The builders are on it…'),
+    enter: (ui) => clearIdleSheets(ui, { panel: 'barracks' }),
     done: () => store.state.buildings.barracks.level > 1,
     target: (ui) => {
       if (ui.modal?.isSpeedUp) return present(ui, findButton(ui, (o) => o.chip === 'su-free' && o.isEnabled()));
@@ -163,24 +230,34 @@ export const STEPS = [
   },
   {
     id: 'train', face: 'neutral', title: 'Train Sentinels',
-    body: () => (store.queuedUnits() > 0 ? 'Training… our Sentinels will be ready in a moment.' : 'Open Troops and train 10 Sentinels (x10).'),
+    body: () => (store.queuedUnits() > 0
+      ? (Object.keys(store.state.training).some((id) => store.canFreeFinish({ kind: 'lane', id }))
+        ? 'Under 5 minutes left finishes free. Tap Free!'
+        : 'Training… our Sentinels will be ready in a moment.')
+      : 'Sentinels are our front-line troops. Open Troops and train 10 of them (x10).'),
     enter: (ui) => {
       ensureEnergy(300);
       if (!store.state.hints.tutTrainGift) { store.state.hints.tutTrainGift = true; store.grantItems(TUTORIAL.trainGift); store.save(); ui.toast('New: Items. Here are 3× 1m Speed-ups.', 2400); }
+      clearIdleSheets(ui, { screen: 'troops' });
     },
     done: () => store.state.troops.sentinel >= 10 && store.lane('sentinel').count === 0,
+    // Fallback if the player never taps Free: training still runs at the tutorial's 3x speed.
     tick: (dt) => { if (store.queuedUnits() > 0) store.processTraining((dt / 1000) * (TUTORIAL.trainSpeed - 1)); },
-    // Training has no button to tap; the coach waits. Skip step stays hidden until this wait runs long.
-    hold: () => store.queuedUnits() > 0,
     target: (ui) => {
-      if (store.queuedUnits() > 0) return null;
+      if (ui.modal?.isSpeedUp) return present(ui, findButton(ui, (o) => o.chip === 'su-free' && o.isEnabled()));
+      if (store.queuedUnits() > 0) {
+        // The troops sheet covers the left queue column; close it so FREE is tappable.
+        if (ui.screen) ui.closeScreen();
+        if (goBase(ui)) return goBase(ui);
+        return present(ui, findButton(ui, (o) => o.chip === 'q-training' && o.visible));
+      }
       if (ui.screen?.id !== 'troops') return tab(ui, 'troops');
       return present(ui, findButton(ui, (o) => o.trainType === 'sentinel' && /^x10/.test(label(o)) && o.isEnabled()) ?? findButton(ui, (o) => o.trainType === 'sentinel' && o.isEnabled()));
     },
   },
   {
     id: 'squad', face: 'smile', title: 'Squad Alpha', cont: 'Continue',
-    body: "I've formed Squad Alpha with your Sentinels. They're ready to march.",
+    body: "I've formed Squad Alpha with your Sentinels. Squads are how we march on hunts. They're ready.",
     enter: () => {
       if (readyTroops() < 1) store.state.troops.sentinel += 10;
       const sq = store.state.squads.alpha;
@@ -196,8 +273,8 @@ export const STEPS = [
   },
   {
     id: 'hunt', face: 'determined', title: 'First hunt',
-    body: () => (store.world.marches().some((m) => m.owner === 'local') ? 'Squad Alpha is marching…' : 'A Scuttler is right outside. Open World, tap it, then Attack.'),
-    enter: (ui, t) => { t.mark = huntTotal(); if (store.state.hunt.stamina < 10) store.state.hunt.stamina = 10; },
+    body: () => (store.world.marches().some((m) => m.owner === 'local') ? 'Squad Alpha is marching…' : 'World hunts spend Stamina and pay Energy, Alloy and Shards. A Scuttler is right outside: open World, tap it, then Attack.'),
+    enter: (ui, t) => { t.mark = huntTotal(); if (store.state.hunt.stamina < 10) store.state.hunt.stamina = 10; clearIdleSheets(ui, { world: true }); },
     done: (ui, t) => huntTotal() > (t.mark ?? Infinity) && !ui.replay,
     // The march and the battle report have nothing to tap. A missing creature is not this wait.
     hold: (ui) => !!ui.reveal || !!ui.replay || store.world.marches().some((m) => m.owner === 'local'),
@@ -215,8 +292,8 @@ export const STEPS = [
   },
   {
     id: 'recruit', face: 'excited', title: 'Recruit a leader',
-    body: 'Beacon Cores call leaders to our side. Open the Armory and Pull x1, it is on me.',
-    enter: () => { if (store.state.resources.cores < 1) store.state.resources.cores = 1; },
+    body: 'Beacon Cores recruit leaders, who boost a squad. Open the Armory and Pull x1, it is on me.',
+    enter: (ui) => { if (store.state.resources.cores < 1) store.state.resources.cores = 1; clearIdleSheets(ui, { screen: 'armory' }); },
     done: (ui) => !!store.state.leaders[TUTORIAL.firstPull] && !ui.reveal,
     target: (ui) => {
       if (ui.reveal) return null;
@@ -233,10 +310,11 @@ export const STEPS = [
   },
   {
     id: 'beacon2', face: 'excited', title: 'Beacon Lv 2',
-    body: () => (store.constructionJob(BEACON.id) ? 'Almost there. Tap Free to finish it!' : 'The Beacon is fully charged. Tap it, then Upgrade.'),
-    enter: () => {
+    body: () => (store.constructionJob(BEACON.id) ? 'Almost there. Tap Free to finish the upgrade!' : 'The Beacon is fully charged. Upgrade to Lv 2 to unlock Squads, Missions and more. Tap it, then Upgrade.'),
+    enter: (ui) => {
       if (!store.constructionJob(BEACON.id)) store.state.beacon.charge = BEACON.maxCharge;
       ensureEnergy(store.upgradeInfo(BEACON.id).cost + 50);
+      clearIdleSheets(ui, { panel: BEACON.id });
     },
     done: () => store.state.beacon.level >= 2,
     target: (ui) => {
@@ -248,10 +326,19 @@ export const STEPS = [
   },
   {
     id: 'missions', face: 'smile', title: 'Daily Missions',
-    body: 'Last thing: Daily Missions fill chests every day. Tap Missions on the right.',
-    enter: () => { store.state.hints.missions = false; },
+    body: 'These are Daily Missions: quick tasks that reset every day. Finish them for chests of Energy, Cores and speed-ups. Tap Missions to see today\'s list.',
+    enter: (ui) => {
+      store.state.hints.missions = false;
+      // A leftover Beacon panel would sit under the finger and hide Lyra's line.
+      if (ui.panelOpenFor || (ui.panel?.visible && ui.panel.active)) ui.closePanel(true);
+    },
     done: () => store.state.hints.missions === true,
-    target: (ui) => (ui.modal ? null : goBase(ui) ?? present(ui, findButton(ui, (o) => o.chip === 'q-missions' && o.visible))),
+    target: (ui) => {
+      if (ui.modal) return null;
+      if (goBase(ui)) return goBase(ui);
+      if (ui.panelOpenFor || (ui.panel?.visible && ui.panel.active)) ui.closePanel(true);
+      return present(ui, findButton(ui, (o) => o.chip === 'q-missions' && o.visible));
+    },
   },
 ];
 if (STEPS.length !== TUTORIAL.steps || STEPS.some((s, i) => s.id !== TUTORIAL.ids[i])) throw new Error('tutorial steps out of sync');
@@ -264,9 +351,51 @@ const STORY = [
 
 // one-time tips once the onboarding is over (and the "Next goal" chip)
 const TIPS = [
-  { id: 'infirmary', when: () => store.woundedTotal() > 0, text: 'Some of our troops came back wounded. The Infirmary heals them: tap Healing on the left.', target: (ui) => findButton(ui, (o) => o.chip === 'q-healing') },
-  { id: 'research', when: () => store.archiveUnlocked(), text: 'Beacon Lv 3 opens the Archive. Research there gives permanent bonuses.', target: (ui) => findButton(ui, (o) => o.chip === 'q-research') },
-  { id: 'formation', when: (ui) => ui.screen?.id === 'squads', text: 'Edit Formation lets you choose which troops fill each line of a squad.', target: (ui) => findButton(ui, (o) => label(o) === 'Edit Formation') },
+  {
+    id: 'infirmary',
+    when: (ui) => store.woundedTotal() > 0 && !isPlayerSheet(ui) && !ui.reveal && !ui.replay,
+    text: 'Some of our troops came back wounded. The Infirmary heals them: tap Healing on the left.',
+    enter: (ui) => clearIdleSheets(ui),
+    target: (ui) => {
+      // Once Healing is open, point at a heal button on that sheet, not at the covered queue icon.
+      if (ui.screen?.id === 'infirmary') {
+        return present(ui, findButton(ui, (o) => o.chip === 'heal-all' && o.isEnabled())
+          ?? findButton(ui, (o) => /^heal-/.test(o.chip || '') && o.isEnabled())
+          ?? findButton(ui, (o) => o.chip === 'heal-all'));
+      }
+      if (isPlayerSheet(ui) || ui.reveal || ui.replay) return null;
+      // Overlays are cleared once in enter(); do not close a panel the player opened after that.
+      return findButton(ui, (o) => o.chip === 'q-healing');
+    },
+  },
+  {
+    id: 'research',
+    when: (ui) => store.archiveUnlocked() && !isPlayerSheet(ui) && !ui.reveal && !ui.replay,
+    text: 'Beacon Lv 3 opens the Archive. Research there gives permanent bonuses. Tap Research to begin.',
+    enter: (ui) => clearIdleSheets(ui),
+    target: (ui) => {
+      if (isPlayerSheet(ui) || ui.reveal || ui.replay) return null;
+      return findButton(ui, (o) => o.chip === 'q-research');
+    },
+  },
+  {
+    id: 'formation',
+    when: (ui) => ui.screen?.id === 'squads',
+    text: 'Edit Formation lets you choose which troops fill each line of a squad. Tap it to set your lineup.',
+    target: (ui) => findButton(ui, (o) => label(o) === 'Edit Formation'),
+  },
+  {
+    id: 'event',
+    when: (ui) => store.missionsUnlocked() && store.state.hints.missions === true && store.liveEvent() && !isPlayerSheet(ui) && !ui.reveal && !ui.replay,
+    text: () => eventTipText(),
+    enter: (ui) => clearIdleSheets(ui),
+    target: (ui) => {
+      if (ui.modal?.isEvents) return null;
+      if (isPlayerSheet(ui) || ui.reveal || ui.replay) return null;
+      if (goBase(ui)) return goBase(ui);
+      return present(ui, findButton(ui, (o) => o.chip === 'q-event' && o.visible));
+    },
+  },
 ];
 function nextGoal() {
   const lv = store.state.beacon.level;
@@ -296,12 +425,17 @@ export class Tutorial {
 
   build() {
     const ui = this.ui;
-    this.spot = ui.add.graphics().setDepth(447).setVisible(false);
-    this.pointer = ui.add.graphics().setDepth(449).setVisible(false);
-    this.hand = ui.add.image(0, 0, 'ob-pointer').setDepth(449).setVisible(false);
-    this.hand.setScale(130 / this.hand.height);
-    const c = this.card = ui.add.container(0, 0).setDepth(450).setVisible(false);
-    this.cardH = 172;
+    this.spot = ui.add.graphics().setDepth(SPOT_DEPTH).setVisible(false);
+    this.pointer = ui.add.graphics().setDepth(POINTER_DEPTH).setVisible(false);
+    this.hand = ui.add.image(0, 0, 'ob-pointer').setDepth(HAND_DEPTH).setVisible(false);
+    this.hand.setOrigin(HAND_ORIGIN_X, HAND_ORIGIN_Y);
+    this.hand.setScale(HAND_DISPLAY_W / this.hand.width);
+    try {
+      this.hand.preFX?.addGlow(0xffb347, 3, 0, false, 0.15, 8);
+      this.hand.preFX?.addShadow(0, 6, 0.08, 0.45, 0x000000, 6);
+    } catch { /* FX needs WebGL; the painted hand is enough without it */ }
+    const c = this.card = ui.add.container(0, 0).setDepth(CARD_DEPTH).setVisible(false);
+    this.cardH = this.cardHBase = 172;
     const bx = 168;
     this.bg = ui.add.graphics();
     // The painted bubble starts at x=150. A full-width invisible hit used to swallow taps on the
@@ -370,6 +504,20 @@ export class Tutorial {
     return bubble || face;
   }
 
+  // Grow the bubble when Lyra's line wraps past the default height, then shrink it back.
+  fitCard() {
+    const pad = this.cont.visible ? 74 : 36;
+    const need = Math.ceil((this.body.y || 74) + (this.body.height || 0) + pad);
+    const next = Math.max(this.cardHBase, Math.min(need, 260));
+    if (next === this.cardH) return;
+    this.cardH = next;
+    this.block.setSize(this.block.width, next);
+    this.block.setPosition(this.block.x, next / 2);
+    this.face.setY(next + 4);
+    this.cont.y = next - 40;
+    this.rect.h = next;
+  }
+
   refreshCard(force) {
     if (this.tip) return;
     if (!this.active) { this.hide(); return; }
@@ -386,6 +534,7 @@ export class Tutorial {
     if (this.body.text !== body) this.body.setText(body);
     this.syncContinue(S);
     this.skip.setVisible(true);
+    this.fitCard();
   }
 
   // Continue is the step's own button, or "Skip step" once a target has been missing long enough.
@@ -440,40 +589,70 @@ export class Tutorial {
     }
   }
 
-  drawTarget(tg) {
+  drawTarget(tg, opts = {}) {
     const ui = this.ui, g = this.pointer, sp = this.spot;
     g.clear(); sp.clear();
+    this.spot.setDepth(SPOT_DEPTH);
+    this.pointer.setDepth(POINTER_DEPTH);
+    this.hand.setDepth(HAND_DEPTH);
+    this.card.setDepth(CARD_DEPTH);
     if (!tg) { g.setVisible(false); this.hand.setVisible(false); sp.setVisible(false); return; }
     const k = (Math.sin(ui.time.now / 180) + 1) / 2;
-    // soft spotlight: dim everything around a box on the target (taps still go through)
+    // soft spotlight: dim everything around a box on the target (taps still go through).
+    // Skip it on already-dimmed pop-ups so the panel is not double-dimmed.
     const H = GAME_HEIGHT, R = tg.r + 14;
-    const x0 = Math.max(0, tg.x - R), x1 = Math.min(W, tg.x + R), y0 = Math.max(0, tg.y - R), y1 = Math.min(H, tg.y + R);
-    sp.fillStyle(0x020306, 0.42).fillRect(0, 0, W, y0).fillRect(0, y1, W, H - y1).fillRect(0, y0, x0, y1 - y0).fillRect(x1, y0, W - x1, y1 - y0);
-    sp.setVisible(true);
+    if (opts.noSpot) {
+      sp.setVisible(false);
+    } else {
+      const x0 = Math.max(0, tg.x - R), x1 = Math.min(W, tg.x + R), y0 = Math.max(0, tg.y - R), y1 = Math.min(H, tg.y + R);
+      sp.fillStyle(0x020306, 0.42).fillRect(0, 0, W, y0).fillRect(0, y1, W, H - y1).fillRect(0, y0, x0, y1 - y0).fillRect(x1, y0, W - x1, y1 - y0);
+      sp.setVisible(true);
+    }
     g.lineStyle(4, PALETTE.gold, 0.9).strokeCircle(tg.x, tg.y, tg.r + k * 8);
     g.lineStyle(10, PALETTE.cyan, 0.16).strokeCircle(tg.x, tg.y, tg.r + 10 + k * 8);
     g.setVisible(true);
-    // gauntlet pointer: points down at the target (flipped to point up when the target is near the top)
+    // Index fingertip is the origin: the rest pose lands on the target, then the hand bobs away.
+    // Flipped to point up when the target is near the top.
     const up = tg.y - tg.r - 150 < TOP_H - 40;
-    const off = tg.r * 0.55 + 6 + k * 14;
-    this.hand.setFlipY(up).setOrigin(0.5, up ? 0 : 1).setPosition(tg.x, up ? tg.y + off : tg.y - off).setVisible(true);
+    const bob = k * 14;
+    this.hand.setFlipY(up).setOrigin(HAND_ORIGIN_X, up ? 0 : HAND_ORIGIN_Y).setPosition(tg.x, up ? tg.y + bob : tg.y - bob).setVisible(true);
     ui.children.bringToTop(sp); ui.children.bringToTop(g); ui.children.bringToTop(this.hand);
-    ui.children.bringToTop(this.card);
+    if (this.card.visible) ui.children.bringToTop(this.card);
     if (ui.testBanner) ui.children.bringToTop(ui.testBanner);
+  }
+
+  // Point at the active control on an open pop-up, with the coach card tucked away
+  // so the hand sits on top of the sheet, modal, reveal, or celebration.
+  pointAtPopup(tg) {
+    if (!tg) return false;
+    this.card.setVisible(false);
+    this.drawTarget(tg, { noSpot: true });
+    this.target = tg;
+    this.reach = { ok: true, reason: 'popup' };
+    this.missT = 0;
+    this.noTargetAt = 0;
+    return true;
   }
 
   update(dtMs) {
     const ui = this.ui;
     if (!this.active) {
       if (this.story) this.closeStory();
-      if (this.card.visible && !this.tip) this.hide();
+      if (this.celebrating && this.pointAtPopup(popupAction(ui, this))) { this.goal.setVisible(false); return; }
+      // Once the onboarding is done, drop any pop-up pointer so it cannot linger
+      // on a dismissed celebration or the Missions sheet that just opened.
+      if (!this.tip) this.hide();
       this.updateAfter(dtMs);
       return;
     }
     this.goal.setVisible(false);
     if (this.tip) this.endTip(); // a replay starts clean
     if (this.step === 0) { this.hide(); if (!this.story) this.openStory(); return; }
-    if (this.celebrating) { this.hide(); return; }
+    if (this.celebrating) {
+      if (this.pointAtPopup(popupAction(ui, this))) return;
+      this.hide();
+      return;
+    }
     if (this.entered !== this.step) {
       this.entered = this.step; this.t = {}; this.missT = 0; this.noTargetAt = 0; this.fallback = false;
       const base = ui.scene.get('Base'); if (base) base._tutAim = null;
@@ -488,6 +667,8 @@ export class Tutorial {
       if (S?.done(ui, this.t)) { this.advance(); return; }
       this.refreshCard(false);
     }
+    const popup = popupAction(ui, this);
+    if (popup) { this.pointAtPopup(popup); this.fallback = false; return; }
     const busy = ui.reveal || ui.replay || (ui.modal && !ui.modal.isSpeedUp && !ui.modal.isMissions);
     if (busy) { this.hide(); this.missT = 0; return; }
     let tg = (typeof window !== 'undefined' && window.__BD_TEST?.tutorialMiss) ? null : (S?.target(ui) ?? null);
@@ -530,6 +711,8 @@ export class Tutorial {
       }
     }
     if (this.celebrating) return;
+    // Opening the Events hub is the action this tip asked for; dismiss it so the sheet is clear.
+    if (this.tip?.id === 'event' && ui.modal?.isEvents) { this.endTip(); return; }
     const h = store.state.hints;
     if (!this.tip) {
       if (ui.reveal || ui.replay || (ui.modal && !ui.modal.isMore)) return;
@@ -568,12 +751,14 @@ export class Tutorial {
 
   startTip(T) {
     this.tip = T;
+    T.enter?.(this.ui);
     store.state.hints[`tip_${T.id}`] = true; store.save();
     this.setFace('smile');
     this.title.setText('A tip from Lyra');
-    this.body.setText(T.text);
+    this.body.setText(typeof T.text === 'function' ? T.text() : T.text);
     this.cont.chip = 'tutorial-continue';
     this.cont.setLabel?.('Got it'); this.cont.setVisible(true); this.skip.setVisible(false);
+    this.fitCard();
     this.card.setVisible(true).setAlpha(0);
     this.ui.tweens.add({ targets: this.card, alpha: 1, duration: 220 });
     audio.play('tap');
@@ -703,7 +888,7 @@ export class Tutorial {
   }
 
   stateForTest() {
-    const tg = this.target && (this.card.visible || this.tip) ? { x: Math.round(this.target.x), y: Math.round(this.target.y), r: Math.round(this.target.r ?? 0) } : null;
+    const tg = this.target && (this.card.visible || this.tip || this.hand.visible) ? { x: Math.round(this.target.x), y: Math.round(this.target.y), r: Math.round(this.target.r ?? 0) } : null;
     return {
       active: this.active, step: this.step, id: STEPS[this.step]?.id ?? 'done', visible: this.card.visible, title: this.title.text, body: this.body.text,
       target: tg, cardY: this.rect.y,
