@@ -355,9 +355,11 @@ export default class WorldScene extends Phaser.Scene {
         if (boss) img.setData('boss', true);
         let shimmer = null;
         if (boss) shimmer = this.add.image(img.x, img.y, `cr-${e.type}`).setOrigin(0.5, 0.97).setScale(base).setBlendMode('ADD').setTint(0x2fe0c8).setAlpha(0).setDepth(img.depth + 0.0001);
-        const badge = this.levelTag(p.x, fy + 16, { depth: 11, min: 0.33 });
+        // Pin the tag south of the lair (away from the roam ring); fade later if a body passes over it.
+        const tagY = lair.y + lair.displayHeight * 0.42 + 10 + Math.min(36, W * 0.1);
+        const badge = this.levelTag(p.x, tagY, { depth: 11, min: 0.33 });
         const lock = this.add.text(p.x + 30, p.y - 54, '', { fontSize: '1px' }).setVisible(false); // kept for old hooks; the lock is drawn in the tag
-        s = { img, badge, lock, lair, shadow, shimmer, e, base, x0: img.x, y0: img.y, sx0: shadow.scaleX, sy0: shadow.scaleY, shx0: shadow.x, shy0: shadow.y, idle: newIdle(e.type), roam: newRoam(e.type, e.id), rig: hasCreatureRig(e.type) ? buildCreatureRig(this, e.type, hash32(e.id)) : null };
+        s = { img, badge, lock, lair, shadow, shimmer, e, base, x0: img.x, y0: img.y, sx0: shadow.scaleX, sy0: shadow.scaleY, shx0: shadow.x, shy0: shadow.y, badgeX: p.x, badgeY: tagY, idle: newIdle(e.type), roam: newRoam(e.type, e.id), rig: hasCreatureRig(e.type) ? buildCreatureRig(this, e.type, hash32(e.id)) : null };
         this.crSprites.set(e.id, s);
         if (!force) { img.setAlpha(0); this.tweens.add({ targets: img, alpha: 1, duration: 500 }); }
       }
@@ -681,7 +683,8 @@ export default class WorldScene extends Phaser.Scene {
         if (!vis) continue;
         s.img.setAlpha(1).setScale(s.base, s.base).setPosition(s.x0, s.y0).setRotation(0).setFlipX(false);
         s.shadow.setPosition(s.shx0 ?? s.x0, s.shy0 ?? s.y0).setScale(s.sx0, s.sy0).setAlpha(0.5);
-        if (s.shimmer) s.shimmer.setScale(s.base, s.base).setPosition(s.x0, s.y0).setFlipX(false);
+        if (s.shimmer) s.shimmer.setScale(s.base, s.base).setPosition(s.x0, s.y0).setFlipX(false).setVisible(true);
+        if (s.badge?.active) s.badge.setAlpha(1).setPosition(s.badgeX ?? s.badge.x, s.badgeY ?? s.badge.y);
       }
       return;
     }
@@ -732,7 +735,20 @@ export default class WorldScene extends Phaser.Scene {
       }
       s.shadow.setPosition((s.shx0 ?? s.x0) + s.roam.x + q.dx, (s.shy0 ?? s.y0) + s.roam.y).setDepth(9.99 + y / SIZE);
       s.shadow.setScale(s.sx0 * q.sh * (1 + (q.sx - 1)), s.sy0 * q.sh).setAlpha(0.5 * (0.85 + 0.15 * q.sh));
-      if (s.shimmer) s.shimmer.setScale(s.img.scaleX, s.img.scaleY).setPosition(s.img.x, s.img.y).setFlipX(s.roam.face < 0).setAlpha(0.07 + 0.07 * Math.sin(TAU * t / 2.7 + s.idle.ph)).setDepth(s.img.depth + 0.0001);
+      if (s.shimmer) {
+        const rigged = !!(s.rig && rigSet.has(s));
+        s.shimmer.setScale(s.img.scaleX, s.img.scaleY).setPosition(s.img.x, s.img.y).setFlipX(s.roam.face < 0)
+          .setAlpha(0.07 + 0.07 * Math.sin(TAU * t / 2.7 + s.idle.ph)).setDepth(s.img.depth + 0.0001)
+          .setVisible(!rigged);
+      }
+      // Keep the lair tag at the nest, and fade it if a roaming body crosses it.
+      if (s.badge?.active) {
+        s.badge.setPosition(s.badgeX ?? s.badge.x, s.badgeY ?? s.badge.y);
+        const reach = (CR_W[s.e.type] ?? 110) * 0.45;
+        const d = Math.hypot(x - s.badge.x, y - s.badge.y);
+        const fade = d >= reach ? 1 : Math.max(0.28, (d - reach * 0.4) / (reach * 0.6));
+        s.badge.setAlpha(fade);
+      }
     }
   }
 

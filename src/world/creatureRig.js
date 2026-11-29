@@ -8,6 +8,7 @@ import headUrl from '../art/world/creatures/scuttler/head.webp';
 import tibiaUrl from '../art/world/creatures/scuttler/tibia.webp';
 import antAUrl from '../art/world/creatures/scuttler/antA.webp';
 import antBUrl from '../art/world/creatures/scuttler/antB.webp';
+import { MORE_PART_URLS, TYPED, buildTypedRig, tickTypedRig } from './moreRigs.js';
 
 export const RIG_PART_URLS = {
   'rig-scuttler-body': bodyUrl,
@@ -17,6 +18,7 @@ export const RIG_PART_URLS = {
   'rig-scuttler-tibia': tibiaUrl,
   'rig-scuttler-antA': antAUrl,
   'rig-scuttler-antB': antBUrl,
+  ...MORE_PART_URLS,
 };
 
 const TAU = Math.PI * 2;
@@ -44,13 +46,14 @@ const SCUTTLER = {
 };
 
 const RIGS = { scuttler: SCUTTLER };
-export const hasCreatureRig = (type) => !!RIGS[type];
+export const hasCreatureRig = (type) => !!RIGS[type] || TYPED.has(type);
 export const RIG_CAP = 8;          // full IK ticks per frame (on-screen + close)
 export const RIG_MIN_ZOOM = 0.48;  // below this, fall back to the flat cr-<type> billboard
 
 function tex(scene, key) { return scene.textures.exists(key); }
 
 export function buildCreatureRig(scene, type, seed = 1) {
+  if (type !== 'scuttler') return buildTypedRig(scene, type, seed);
   const C = RIGS[type];
   if (!C || !tex(scene, 'rig-scuttler-body')) return null;
   const K = C.k;
@@ -272,6 +275,7 @@ export function hideCreatureRig(rig) {
 }
 
 export function tickCreatureRig(rig, o) {
+  if (rig.type !== 'scuttler') return tickTypedRig(rig, o);
   const dt = o.dt, idle = !o.walking && Math.hypot(o.vx, o.vy) < 2;
   rig.t += dt;
   rig.x = o.x; rig.y = o.y;

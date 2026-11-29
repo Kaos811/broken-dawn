@@ -154,6 +154,8 @@ export default class UIScene extends Phaser.Scene {
       const st = store.state;
       if ((st.troops.sentinel ?? 0) < 10) st.troops.sentinel = 10;
       if (st.hunt.stamina < 20) st.hunt.stamina = 20;
+      // Preview-only: unlock mid-level tints so gold-and-teal rigs read clearly on the map.
+      if ((st.hunt.bestKill ?? 0) < 8) st.hunt.bestKill = 8;
       const sq = st.squads.alpha;
       if (sq && !sq.lines.some((l) => l.type && l.count > 0)) {
         const n = Math.min(10, store.availableFor('sentinel', 'alpha'));
@@ -172,18 +174,31 @@ export default class UIScene extends Phaser.Scene {
       const cre = store.creatures().filter((e) => !e.busy && !CREATURES[e.type]?.rallyOnly && e.level <= maxL);
       cre.sort((a, b) => dOf(a) - dOf(b));
       const mid = cre.filter((e) => dOf(e) >= 5 && dOf(e) <= 12);
+      // Prefer a nearby cluster of unlocked, mixed types so several rigs are on screen.
+      const unlocked = store.creatures().filter((e) => !e.busy && e.level <= maxL);
+      unlocked.sort((a, b) => dOf(a) - dOf(b));
+      const near = unlocked.filter((e) => dOf(e) >= 3 && dOf(e) <= 16);
+      const pool = near.length >= 3 ? near : unlocked.slice(0, 10);
+      let best = pool[0], bestScore = -1;
+      for (const a of pool) {
+        const around = pool.filter((b) => Math.hypot(b.x - a.x, b.y - a.y) <= 9);
+        const types = new Set(around.map((b) => b.type)).size;
+        const score = types * 8 + around.length - dOf(a) * 0.15;
+        if (score > bestScore) { bestScore = score; best = a; }
+      }
       const scuttlers = store.creatures().filter((e) => e.type === 'scuttler' && !e.busy);
       scuttlers.sort((a, b) => dOf(a) - dOf(b));
-      const focus = scuttlers.find((e) => dOf(e) >= 4 && dOf(e) <= 12) ?? scuttlers[0];
-      // March a non-Scuttler when we can, so the walking Scuttler stays in frame.
-      const tgt = mid.find((e) => e.type !== 'scuttler') ?? mid[0] ?? cre[1] ?? cre[0];
+      const focus = best ?? scuttlers.find((e) => dOf(e) >= 4 && dOf(e) <= 12) ?? scuttlers[0];
+      // March something off the focus cluster so the walking rigs stay in frame.
+      const tgt = mid.find((e) => e.id !== focus?.id && Math.hypot(e.x - (focus?.x ?? 0), e.y - (focus?.y ?? 0)) > 6)
+        ?? mid.find((e) => e.id !== focus?.id) ?? cre.find((e) => e.id !== focus?.id);
       const ws = this.scene.get('World');
       if (!(focus || tgt) || !ws) {
         if (attempt < 10) this.time.delayedCall(300, () => tryMarch(attempt + 1));
         return;
       }
       const look = focus ?? tgt;
-      const aim = () => ws.focusTile(look.x, look.y, 0.8, 150);
+      const aim = () => ws.focusTile(look.x, look.y, 0.68, 150);
       aim();
       this.time.delayedCall(700, aim);
       if (!tgt) return;
