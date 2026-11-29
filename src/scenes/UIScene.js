@@ -154,8 +154,8 @@ export default class UIScene extends Phaser.Scene {
       const st = store.state;
       if ((st.troops.sentinel ?? 0) < 10) st.troops.sentinel = 10;
       if (st.hunt.stamina < 20) st.hunt.stamina = 20;
-      // Preview-only: unlock mid-level tints so gold-and-teal rigs read clearly on the map.
-      if ((st.hunt.bestKill ?? 0) < 8) st.hunt.bestKill = 8;
+      // Preview-only: unlock mid- and high-level tints (Hound / Wyrm included) so gold-and-teal rigs read clearly.
+      if ((st.hunt.bestKill ?? 0) < 16) st.hunt.bestKill = 16;
       const sq = st.squads.alpha;
       if (sq && !sq.lines.some((l) => l.type && l.count > 0)) {
         const n = Math.min(10, store.availableFor('sentinel', 'alpha'));
@@ -182,8 +182,8 @@ export default class UIScene extends Phaser.Scene {
       let best = pool[0], bestScore = -1;
       for (const a of pool) {
         const around = pool.filter((b) => Math.hypot(b.x - a.x, b.y - a.y) <= 9);
-        const types = new Set(around.map((b) => b.type)).size;
-        const score = types * 8 + around.length - dOf(a) * 0.15;
+        const types = new Set(around.map((b) => b.type));
+        const score = types.size * 8 + around.length + (types.has('hound') ? 20 : 0) + (types.has('wyrm') ? 20 : 0) - dOf(a) * 0.15;
         if (score > bestScore) { bestScore = score; best = a; }
       }
       const scuttlers = store.creatures().filter((e) => e.type === 'scuttler' && !e.busy);

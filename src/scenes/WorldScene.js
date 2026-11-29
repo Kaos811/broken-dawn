@@ -25,7 +25,7 @@ const TIER_W = [180, 205, 230, 250, 275]; // on-map width in px (world units)
 const LAIR_OF = { wyrm: 'lair-burrow', drone: 'lair-roost', scuttler: 'lair-nest', golem: 'lair-tower', hound: 'lair-crater' };
 const LAIR_W = { 'lair-burrow': 190, 'lair-roost': 150, 'lair-nest': 140, 'lair-tower': 130, 'lair-crater': 120 };
 // stage 20: on-map body widths (world px) and singular names for the Ants-style tags
-export const CR_W = { scuttler: 90, drone: 100, hound: 115, golem: 130, wyrm: 160, behemoth: 300 };
+export const CR_W = { scuttler: 90, drone: 100, hound: 115, golem: 130, wyrm: 160, behemoth: 190 };
 const CR_NAME = { scuttler: 'Husk Scuttler', drone: 'Rift Drone', hound: 'Void Hound', golem: 'Shard Golem', wyrm: 'Dusk Wyrm', behemoth: 'Behemoth' };
 // Idle motion: per-creature randomized breathing (+ type extras), evaluated per frame for on-screen creatures only.
 const TAU = Math.PI * 2;
@@ -355,11 +355,14 @@ export default class WorldScene extends Phaser.Scene {
         if (boss) img.setData('boss', true);
         let shimmer = null;
         if (boss) shimmer = this.add.image(img.x, img.y, `cr-${e.type}`).setOrigin(0.5, 0.97).setScale(base).setBlendMode('ADD').setTint(0x2fe0c8).setAlpha(0).setDepth(img.depth + 0.0001);
-        // Pin the tag south of the lair (away from the roam ring); fade later if a body passes over it.
+        // Pin the tag south of the lair with a hash-based side offset so close neighbours start apart.
+        // separateCreatureTags() then nudges leftover overlaps; fade later if a body passes over it.
+        const side = (hash32(e.id) & 1) ? 1 : -1;
+        const tagX = p.x + side * Math.min(52, 16 + W * 0.14);
         const tagY = lair.y + lair.displayHeight * 0.42 + 10 + Math.min(36, W * 0.1);
-        const badge = this.levelTag(p.x, tagY, { depth: 11, min: 0.33 });
+        const badge = this.levelTag(tagX, tagY, { depth: 11, min: 0.33 });
         const lock = this.add.text(p.x + 30, p.y - 54, '', { fontSize: '1px' }).setVisible(false); // kept for old hooks; the lock is drawn in the tag
-        s = { img, badge, lock, lair, shadow, shimmer, e, base, x0: img.x, y0: img.y, sx0: shadow.scaleX, sy0: shadow.scaleY, shx0: shadow.x, shy0: shadow.y, badgeX: p.x, badgeY: tagY, idle: newIdle(e.type), roam: newRoam(e.type, e.id), rig: hasCreatureRig(e.type) ? buildCreatureRig(this, e.type, hash32(e.id)) : null };
+        s = { img, badge, lock, lair, shadow, shimmer, e, base, x0: img.x, y0: img.y, sx0: shadow.scaleX, sy0: shadow.scaleY, shx0: shadow.x, shy0: shadow.y, badgeX: tagX, badgeY: tagY, idle: newIdle(e.type), roam: newRoam(e.type, e.id), rig: hasCreatureRig(e.type) ? buildCreatureRig(this, e.type, hash32(e.id)) : null };
         this.crSprites.set(e.id, s);
         if (!force) { img.setAlpha(0); this.tweens.add({ targets: img, alpha: 1, duration: 500 }); }
       }
@@ -752,11 +755,69 @@ export default class WorldScene extends Phaser.Scene {
     }
   }
 
+
+  // Keep close-together lair tags from sitting on top of each other (zoom-fitted labels
+  // are large in world space). Only creature badges; node / base plates stay put.
+  // Still fades a tag when any roaming body crosses it.
+  separateCreatureTags() {
+    const v = this.cameras.main.worldView, m = 220;
+    const tags = [];
+    for (const s of this.crSprites.values()) {
+      if (!s.badge?.active || !s.badge.visible) continue;
+      const hx = s.badgeX ?? s.badge.x, hy = s.badgeY ?? s.badge.y;
+      if (hx < v.x - m || hx > v.right + m || hy < v.y - m || hy > v.bottom + m) continue;
+      tags.push({ s, x: hx, y: hy, w: s.badge.displayWidth || 80, h: s.badge.displayHeight || 28 });
+    }
+    const pad = 8;
+    for (let iter = 0; iter < 6; iter++) {
+      for (let i = 0; i < tags.length; i++) {
+        for (let j = i + 1; j < tags.length; j++) {
+          const a = tags[i], b = tags[j];
+          const dx = b.x - a.x, dy = b.y - a.y;
+          const ox = (a.w + b.w) * 0.5 + pad - Math.abs(dx);
+          const oy = (a.h + b.h) * 0.5 + pad - Math.abs(dy);
+          if (ox <= 0 || oy <= 0) continue;
+          if (ox < oy) {
+            const dir = dx === 0 ? 1 : Math.sign(dx);
+            const push = ox * 0.55;
+            a.x -= dir * push * 0.5; b.x += dir * push * 0.5;
+          } else {
+            const dir = dy === 0 ? 1 : Math.sign(dy);
+            const push = oy * 0.55;
+            a.y -= dir * push * 0.5; b.y += dir * push * 0.5;
+          }
+        }
+      }
+    }
+    const maxD = 110;
+    for (const t of tags) {
+      const hx = t.s.badgeX ?? t.x, hy = t.s.badgeY ?? t.y;
+      const ddx = t.x - hx, ddy = t.y - hy, d = Math.hypot(ddx, ddy);
+      if (d > maxD) { t.x = hx + ddx * maxD / d; t.y = hy + ddy * maxD / d; }
+      t.s.badge.setPosition(t.x, t.y);
+    }
+    const bodies = [];
+    for (const s of this.crSprites.values()) {
+      const vis = s.img.x > v.x - m && s.img.x < v.right + m && s.img.y > v.y - m && s.img.y < v.bottom + m;
+      if (vis) bodies.push(s);
+    }
+    for (const t of tags) {
+      let fade = 1;
+      for (const s of bodies) {
+        const reach = (CR_W[s.e.type] ?? 110) * 0.45;
+        const d = Math.hypot(s.img.x - t.s.badge.x, s.img.y - t.s.badge.y);
+        if (d < reach) fade = Math.min(fade, Math.max(0.28, (d - reach * 0.4) / (reach * 0.6)));
+      }
+      t.s.badge.setAlpha(fade);
+    }
+  }
+
   update() {
     this.cull();
     this.animateIdle();
     this.fitLabels();
     this.stackLabels();
+    this.separateCreatureTags();
     if (!this.lastSync || this.time.now - this.lastSync > 250) { this.lastSync = this.time.now; this.syncAll(); }
     this.drawMarches();
     this.drawSelection();

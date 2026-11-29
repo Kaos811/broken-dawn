@@ -55,7 +55,7 @@ const CFG = {
     heavy: true, dust: 1,
   },
   behemoth: {
-    k: 2.15, maxV: 11, turnRate: 1.3, bodyW: 70, bodyL: 68, headW: 44, hipX: 26,
+    k: 1.36, maxV: 11, turnRate: 1.3, bodyW: 70, bodyL: 68, headW: 44, hipX: 26,
     hipsY: [20, -20], legAng: [0.9, 2.25], reach: [40, 40], L1: 28, L2: 32, femW: 14, tibW: 13,
     heavy: true, dust: 1.4, horns: true,
   },
