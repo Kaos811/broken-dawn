@@ -131,6 +131,20 @@ function tickHeading(rig, o) {
   rig.t += dt;
   rig.x = o.x; rig.y = o.y;
   rig.vx = o.vx; rig.vy = o.vy; rig.v = Math.hypot(o.vx, o.vy);
+  // Option A: fixed per-lair facing. Never lerp scaleX through 0.
+  if (o.fixedFace != null) {
+    if (!rig.inited) {
+      rig.face = o.fixedFace;
+      rig.wantFace = o.fixedFace;
+      rig.th = o.wantTh ?? (o.fixedFace < 0 ? 0 : Math.PI);
+      rig.prevTh = rig.th;
+      rig.inited = true;
+    }
+    rig.face = o.fixedFace;
+    rig.wantFace = o.fixedFace;
+    rig.angVel = 0;
+    return idle;
+  }
   if (!rig.inited) {
     const th = o.wantTh ?? (rig.v > 2 ? Math.atan2(o.vy, o.vx) : Math.PI);
     rig.th = th;
@@ -153,10 +167,11 @@ function tickHeading(rig, o) {
   return idle;
 }
 
-function placeRoot(rig, o, bobY = 0, bank = 0) {
+function placeRoot(rig, o, bobY = 0, bank = 0, breathSy = 1) {
   const s = rig.C.crW / TEX;
+  // face is always exactly +1 or -1 on Option A, so width never collapses.
   rig.root.setPosition(rig.x, rig.y - bobY)
-    .setScale(s * rig.face, s)
+    .setScale(s * rig.face, s * breathSy)
     .setRotation(bank)
     .setDepth(o.depth)
     .setVisible(true);
@@ -197,10 +212,23 @@ function tickWalkLegs(rig, idle, dt) {
     const per = gaitPeriod(C, speedTex);
     rig.phase += dt / per;
   } else {
-    // settle: ease phase toward a rest (both pairs down) and freeze
-    rig.gaitOn = lerp(rig.gaitOn ?? 0, 0, clamp(dt * 6, 0, 1));
-    if (rig.gaitOn < 0.04) { rig.gaitOn = 0; rig.phase = 0; }
-    else rig.phase += dt * 0.15;
+    // Occasional in-place shuffles so walkers don't freeze solid at the lair.
+    if (rig.nextShuffle == null) rig.nextShuffle = 0.5 + (rig.seed % 9) * 0.18;
+    if (rig.t >= (rig.nextShuffle ?? 0) && (rig.shuffleT == null || rig.shuffleT >= (rig.shuffleDur ?? 0))) {
+      rig.shuffleT = 0;
+      rig.shuffleDur = C.heavy ? 1.05 : 0.62;
+      rig.nextShuffle = rig.t + (C.heavy ? 2.0 : 1.25) + (rig.seed % 8) * 0.22;
+    }
+    if (rig.shuffleT != null && rig.shuffleT < (rig.shuffleDur ?? 0)) {
+      rig.shuffleT += dt;
+      rig.gaitOn = C.heavy ? 0.45 : 0.62;
+      const per = C.period[1] * (C.heavy ? 1.15 : 1);
+      rig.phase += dt / per;
+    } else {
+      rig.gaitOn = lerp(rig.gaitOn ?? 0, 0, clamp(dt * 6, 0, 1));
+      if (rig.gaitOn < 0.04) { rig.gaitOn = 0; rig.phase = 0; }
+      else rig.phase += dt * 0.15;
+    }
   }
   const on = rig.gaitOn, duty = C.duty, stride = C.stride, liftH = C.lift;
   let plant = 0;
@@ -341,8 +369,8 @@ export function buildTypedRig(scene, type, seed = 1) {
 function tickDrone(rig, o, idle) {
   const C = rig.C, dt = o.dt;
   const speedF = clamp(rig.v / C.maxV, 0, 1);
-  const hover = (C.hover + Math.sin(rig.t * 3.15 + rig.seed) * 3.4 + speedF * 2);
-  const wantBank = clamp((rig.angVel || 0) * 0.14, -0.22, 0.22) + Math.sin(rig.t * 1.2) * 0.02;
+  const hover = (C.hover + Math.sin(rig.t * 3.15 + rig.seed) * 3.8 + Math.sin(rig.t * 1.6 + rig.seed) * 1.1 + speedF * 2);
+  const wantBank = clamp((rig.angVel || 0) * 0.14, -0.22, 0.22) + Math.sin(rig.t * 1.2 + rig.seed) * 0.04;
   rig.bank = lerp(rig.bank ?? 0, wantBank, clamp(dt * 5, 0, 1));
   placeRoot(rig, o, hover, rig.bank);
   // Wings flutter around the painted root; faster while moving.
@@ -360,10 +388,14 @@ function tickDrone(rig, o, idle) {
 
 function tickWalker(rig, o, idle) {
   const bob = tickWalkLegs(rig, idle, o.dt);
-  // Heavy types lean a little with the stride.
-  const bank = rig.C.heavy ? Math.sin((rig.phase || 0) * TAU) * 0.03 * (rig.gaitOn || 0) : 0;
-  placeRoot(rig, o, bob, bank);
-  // Body stays put in the container (identity of the painting); bob is on the root.
+  const breath = Math.sin(rig.t * 2.05 + rig.seed) * 0.022;
+  const weight = Math.sin(rig.t * 1.08 + rig.seed * 0.6) * 0.038;
+  const strideLean = rig.C.heavy ? Math.sin((rig.phase || 0) * TAU) * 0.03 * (rig.gaitOn || 0) : Math.sin((rig.phase || 0) * TAU * 2) * 0.02 * (rig.gaitOn || 0);
+  const bank = strideLean + weight;
+  const breathBob = Math.max(0, -breath) * 1.6;
+  placeRoot(rig, o, bob + breathBob, bank, 1 + breath);
+  // Subtle look / weight on the body plate (head is painted on the body, not a separate part).
+  if (rig.body?.setRotation) rig.body.setRotation(Math.sin(rig.t * 1.25 + rig.seed * 0.4) * 0.03);
   if (rig.dust) drawDust(rig, o.depth);
   else rig.g0.setVisible(false);
   tintAll(rig, o.tint);
@@ -371,8 +403,8 @@ function tickWalker(rig, o, idle) {
 
 function tickWyrm(rig, o, idle) {
   const speedF = clamp(rig.v / rig.C.maxV, 0, 1);
-  const amp = (idle ? 2.4 : 6.2 + 3.5 * speedF);
-  const freq = idle ? 1.7 : 3.1 + 1.4 * speedF;
+  const amp = (idle ? 3.2 : 6.2 + 3.5 * speedF);
+  const freq = idle ? 1.85 : 3.1 + 1.4 * speedF;
   const bank = clamp((rig.angVel || 0) * 0.08, -0.12, 0.12);
   placeRoot(rig, o, 0, bank);
   for (const s of rig.segs) {

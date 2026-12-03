@@ -59,7 +59,9 @@ function hash32(s) { let h = 2166136261; const t = String(s); for (let i = 0; i 
 function easeSmooth(u) { const x = u < 0 ? 0 : u > 1 ? 1 : u; return x * x * (3 - 2 * x); }
 export function newRoam(type, id) {
   const rng = mulberry32(hash32(id) ^ 0x9e3779b9);
-  return { type, rng, x: 0, y: 0, ax: 0, ay: 0, bx: 0, by: 0, u: 1, dur: 0.4, wait: 0.3 + rng() * 1.2, walking: false, face: 1, arc: rng() * TAU };
+  // Option A: stay at the lair. Face is fixed per lair (paintings face left at +1).
+  const face = (hash32(id) & 1) ? 1 : -1;
+  return { type, rng, x: 0, y: 0, ax: 0, ay: 0, bx: 0, by: 0, u: 1, dur: 0.4, wait: 0.3 + rng() * 1.2, walking: false, face, arc: rng() * TAU, stay: true };
 }
 function pickRoamTarget(R, type) {
   const rad = (ROAM_R[type] ?? 40) * (0.35 + R.rng() * 0.65);
@@ -684,9 +686,10 @@ export default class WorldScene extends Phaser.Scene {
         s.img.setVisible(vis); s.shadow.setVisible(vis); s.shimmer?.setVisible(vis);
         hideCreatureRig(s.rig);
         if (!vis) continue;
-        s.img.setAlpha(1).setScale(s.base, s.base).setPosition(s.x0, s.y0).setRotation(0).setFlipX(false);
+        if (!s.roam) s.roam = newRoam(s.e.type, s.e.id);
+        s.img.setAlpha(1).setScale(s.base, s.base).setPosition(s.x0, s.y0).setRotation(0).setFlipX(s.roam.face < 0);
         s.shadow.setPosition(s.shx0 ?? s.x0, s.shy0 ?? s.y0).setScale(s.sx0, s.sy0).setAlpha(0.5);
-        if (s.shimmer) s.shimmer.setScale(s.base, s.base).setPosition(s.x0, s.y0).setFlipX(false).setVisible(true);
+        if (s.shimmer) s.shimmer.setScale(s.base, s.base).setPosition(s.x0, s.y0).setFlipX(s.roam.face < 0).setVisible(true);
         if (s.badge?.active) s.badge.setAlpha(1).setPosition(s.badgeX ?? s.badge.x, s.badgeY ?? s.badge.y);
       }
       return;
@@ -711,32 +714,26 @@ export default class WorldScene extends Phaser.Scene {
       if (!vis) { hideCreatureRig(s.rig); continue; }
       this.idleAnimated++;
       if (!s.roam) s.roam = newRoam(s.e.type, s.e.id);
-      const threat = this.marchDirToward(s);
-      const px = s.roam.x, py = s.roam.y;
-      tickRoam(s.roam, dt, threat);
+      // Option A: no wandering, no turning. Idle motion only, at the lair, fixed facing.
+      s.roam.x = 0; s.roam.y = 0; s.roam.walking = false;
       const q = idlePose(s.idle, t, dt);
-      const stepping = s.roam.walking;
-      const step = (!s.rig || !rigSet.has(s)) && stepping ? Math.sin(t * 8 + s.idle.ph) * 1.4 : 0;
-      const x = s.x0 + s.roam.x + q.dx;
-      const y = s.y0 + s.roam.y + q.dy + step;
-      const vx = (s.roam.x - px) / Math.max(dt, 1e-4);
-      const vy = (s.roam.y - py) / Math.max(dt, 1e-4);
+      const x = s.x0 + q.dx;
+      const y = s.y0 + q.dy;
       const locked = s.img.tintTopLeft !== 0xffffff && s.img.tintTopLeft !== 16777215;
       const tint = locked ? 0x9a9a9a : 0xffffff;
+      const flip = s.roam.face < 0;
       if (s.rig && rigSet.has(s)) {
-        let wantTh = null;
-        if (threat) wantTh = threat < 0 ? Math.PI : 0;
-        else if (stepping && (Math.abs(vx) > 2 || Math.abs(vy) > 2)) wantTh = Math.atan2(vy, vx);
-        tickCreatureRig(s.rig, { x, y, vx, vy, walking: stepping, dt, wantTh, tint, depth: 10 + y / SIZE });
+        const wantTh = s.roam.face < 0 ? 0 : Math.PI;
+        tickCreatureRig(s.rig, { x, y, vx: 0, vy: 0, walking: false, dt, wantTh, tint, depth: 10 + y / SIZE, fixedFace: s.roam.face });
         // Keep the billboard in the breathe test and pick() box, but hide it under the rig.
-        s.img.setAlpha(0).setScale(s.base * q.sx, s.base * q.sy).setPosition(x, y).setRotation(0).setFlipX(false);
+        s.img.setAlpha(0).setScale(s.base * q.sx, s.base * q.sy).setPosition(x, y).setRotation(0).setFlipX(flip);
         s.img.setDepth(10 + y / SIZE);
       } else {
         hideCreatureRig(s.rig);
-        s.img.setAlpha(1).setScale(s.base * q.sx, s.base * q.sy).setPosition(x, y).setRotation(q.ang).setFlipX(s.roam.face < 0);
+        s.img.setAlpha(1).setScale(s.base * q.sx, s.base * q.sy).setPosition(x, y).setRotation(q.ang).setFlipX(flip);
         s.img.setDepth(10 + y / SIZE);
       }
-      s.shadow.setPosition((s.shx0 ?? s.x0) + s.roam.x + q.dx, (s.shy0 ?? s.y0) + s.roam.y).setDepth(9.99 + y / SIZE);
+      s.shadow.setPosition(s.shx0 ?? s.x0, (s.shy0 ?? s.y0) + q.dy).setDepth(9.99 + y / SIZE);
       s.shadow.setScale(s.sx0 * q.sh * (1 + (q.sx - 1)), s.sy0 * q.sh).setAlpha(0.5 * (0.85 + 0.15 * q.sh));
       if (s.shimmer) {
         const rigged = !!(s.rig && rigSet.has(s));
