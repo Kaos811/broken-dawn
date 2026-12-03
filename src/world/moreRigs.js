@@ -1,6 +1,8 @@
 // World-map rigs built from each creature's original painting (main 407be7b).
 // Parts are sliced from cr-*.webp — no invented limbs, no Scuttler-style plates.
 // Motion is type-specific. Scuttler gait stays in creatureRig.js and is not altered here.
+// Option B: facing changes crossfade a normal copy and a mirrored copy (~0.2 s).
+// Width never collapses through scaleX 0. The Scuttler already turns by heading, not scaleX.
 import droneBody from '../art/world/creatures/drone/body.webp';
 import droneWingL from '../art/world/creatures/drone/wingL.webp';
 import droneWingRU from '../art/world/creatures/drone/wingRU.webp';
@@ -48,6 +50,8 @@ export const TYPED = new Set(['drone', 'hound', 'golem', 'wyrm', 'behemoth']);
 
 const TAU = Math.PI * 2;
 const TEX = 256;
+const FACE_FADE = 0.2; // seconds to crossfade a turn
+
 const FOOT = { x: 128, y: 248 }; // matches the cr-* billboard origin (~0.5, 0.97)
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -134,8 +138,11 @@ function tickHeading(rig, o) {
   if (!rig.inited) {
     const th = o.wantTh ?? (rig.v > 2 ? Math.atan2(o.vy, o.vx) : Math.PI);
     rig.th = th;
-    rig.face = Math.cos(th) >= 0 ? -1 : 1;
-    rig.wantFace = rig.face;
+    rig.wantFace = Math.cos(th) >= 0 ? -1 : 1;
+    rig.shownFace = rig.wantFace;
+    rig.face = rig.shownFace;
+    rig.fading = false;
+    rig.fadeT = 0;
     rig.inited = true;
   }
   let wantTh = o.wantTh;
@@ -148,18 +155,57 @@ function tickHeading(rig, o) {
   }
   rig.angVel = (rig.th - (rig.prevTh ?? rig.th)) / Math.max(dt, 1e-4);
   rig.prevTh = rig.th;
-  const rate = (rig.C.faceRate ?? 4.5) * dt;
-  rig.face += clamp(rig.wantFace - rig.face, -rate, rate);
+  // Crossfade between the +1 and -1 copies. Never lerp scaleX through 0.
+  if (rig.wantFace !== rig.shownFace) {
+    if (!rig.fading) { rig.fading = true; rig.fadeT = 0; }
+    rig.fadeT = Math.min(FACE_FADE, rig.fadeT + dt);
+    if (rig.fadeT >= FACE_FADE) {
+      rig.shownFace = rig.wantFace;
+      rig.fading = false;
+      rig.fadeT = 0;
+    }
+  } else if (rig.fading) {
+    // Heading flipped back mid-fade: reverse to the current shown face.
+    rig.fadeT = Math.max(0, rig.fadeT - dt);
+    if (rig.fadeT <= 0) { rig.fading = false; rig.fadeT = 0; }
+  }
+  rig.face = rig.shownFace;
   return idle;
 }
 
-function placeRoot(rig, o, bobY = 0, bank = 0) {
+function fadeAlphas(rig) {
+  const k = rig.fading ? easeFade(rig.fadeT / FACE_FADE) : 0;
+  // k=0: shownFace fully on. k=1: the other face fully on (end of fade, then shownFace flips).
+  const aShown = 1 - k, aOther = k;
+  const aA = (rig.shownFace === 1 ? aShown : aOther);
+  const aB = (rig.shownFace === -1 ? aShown : aOther);
+  return { aA, aB, k };
+}
+
+function easeFade(u) {
+  const x = u < 0 ? 0 : u > 1 ? 1 : u;
+  return x * x * (3 - 2 * x);
+}
+
+function placeRoots(rig, o, bobY = 0, bank = 0) {
   const s = rig.C.crW / TEX;
-  rig.root.setPosition(rig.x, rig.y - bobY)
-    .setScale(s * rig.face, s)
-    .setRotation(bank)
-    .setDepth(o.depth)
-    .setVisible(true);
+  const { aA, aB } = fadeAlphas(rig);
+  const kits = [
+    [rig.kitA, s, aA],
+    [rig.kitB, -s, aB],
+  ];
+  for (const [kit, sx, a] of kits) {
+    kit.root.setPosition(rig.x, rig.y - bobY)
+      .setScale(sx, s)
+      .setRotation(bank)
+      .setDepth(o.depth)
+      .setAlpha(a)
+      .setVisible(a > 0.02);
+  }
+  const log = (typeof window !== 'undefined') && window.__BD_TURNLOG;
+  if (log && rig.fading) {
+    log.push({ t: rig.t, type: rig.type, aA, aB, sum: aA + aB, vis: aA + aB, w: Math.abs(s) * (aA + aB) });
+  }
 }
 
 function tintAll(rig, tint) {
@@ -204,7 +250,8 @@ function tickWalkLegs(rig, idle, dt) {
   }
   const on = rig.gaitOn, duty = C.duty, stride = C.stride, liftH = C.lift;
   let plant = 0;
-  for (const L of rig.legs) {
+  for (let i = 0; i < rig.legs.length; i++) {
+    const L = rig.legs[i];
     const off = L.group != null ? L.group / 3 : (L.pair === 1 ? 0.5 : 0);
     let ph = (rig.phase + off) % 1;
     if (ph < 0) ph += 1;
@@ -224,6 +271,8 @@ function tickWalkLegs(rig, idle, dt) {
       }
     }
     placeLeg(L, fx, fy);
+    const L2 = rig.kitB?.legs?.[i];
+    if (L2) placeLeg(L2, fx, fy);
     // plant impulse: swing just ended
     if (L._swinging && !swinging && on > 0.5) plant = Math.max(plant, 1);
     L._swinging = swinging;
@@ -253,6 +302,18 @@ function drawDust(rig, depth) {
   }
 }
 
+
+function attachMirror(scene, rig, buildKit) {
+  // Second copy, used only during a facing crossfade. Same pose, opposite scaleX.
+  const kitB = buildKit();
+  rig.kitA = { root: rig.root, body: rig.body, legs: rig.legs, wings: rig.wings, abdomen: rig.abdomen, segs: rig.segs, images: rig.images.slice() };
+  rig.kitB = kitB;
+  rig.images = [...rig.kitA.images, ...kitB.images];
+  rig.parts = [rig.kitA.root, kitB.root, rig.g0, rig.gGlow];
+  kitB.root.setVisible(false).setAlpha(0);
+  return rig;
+}
+
 function buildWalker(scene, type, seed) {
   const C = CFG[type], P = PARTS[type];
   const root = scene.add.container(0, 0).setVisible(false);
@@ -277,7 +338,20 @@ function buildWalker(scene, type, seed) {
     shown: false,
   };
   rig.parts = [root, g0, rig.gGlow];
-  return rig;
+  return attachMirror(scene, rig, () => {
+    const kroot = scene.add.container(0, 0).setVisible(false);
+    const klegs = [];
+    const addLeg = (spec, depth) => {
+      const im = addPart(scene, spec, depth);
+      kroot.add(im);
+      klegs.push({ ...spec, im, _swinging: 0 });
+    };
+    for (const s of behind) addLeg(s, 1);
+    const kbody = addPart(scene, P.body, 2);
+    kroot.add(kbody);
+    for (const s of front) addLeg(s, 3);
+    return { root: kroot, body: kbody, legs: klegs, images: [kbody, ...klegs.map((L) => L.im)] };
+  });
 }
 
 function buildDrone(scene, seed) {
@@ -301,7 +375,19 @@ function buildDrone(scene, seed) {
     shown: false,
   };
   rig.parts = [root, g0, rig.gGlow];
-  return rig;
+  return attachMirror(scene, rig, () => {
+    const kroot = scene.add.container(0, 0).setVisible(false);
+    const kwings = P.wings.map((s) => {
+      const im = addPart(scene, s, 1);
+      kroot.add(im);
+      return { ...s, im };
+    });
+    const kabdomen = addPart(scene, P.abdomen, 2);
+    kroot.add(kabdomen);
+    const kbody = addPart(scene, P.body, 3);
+    kroot.add(kbody);
+    return { root: kroot, body: kbody, abdomen: kabdomen, wings: kwings, images: [kbody, kabdomen, ...kwings.map((w) => w.im)] };
+  });
 }
 
 function buildWyrm(scene, seed) {
@@ -324,7 +410,16 @@ function buildWyrm(scene, seed) {
     shown: false,
   };
   rig.parts = [root, g0, rig.gGlow];
-  return rig;
+  return attachMirror(scene, rig, () => {
+    const kroot = scene.add.container(0, 0).setVisible(false);
+    const ksegs = P.segs.map((s) => ({ ...s }));
+    for (const i of order) {
+      const im = addPart(scene, P.segs[i], 1 + i * 0.01);
+      kroot.add(im);
+      ksegs[i].im = im;
+    }
+    return { root: kroot, segs: ksegs, images: ksegs.map((s) => s.im) };
+  });
 }
 
 export function buildTypedRig(scene, type, seed = 1) {
@@ -344,16 +439,16 @@ function tickDrone(rig, o, idle) {
   const hover = (C.hover + Math.sin(rig.t * 3.15 + rig.seed) * 3.4 + speedF * 2);
   const wantBank = clamp((rig.angVel || 0) * 0.14, -0.22, 0.22) + Math.sin(rig.t * 1.2) * 0.02;
   rig.bank = lerp(rig.bank ?? 0, wantBank, clamp(dt * 5, 0, 1));
-  placeRoot(rig, o, hover, rig.bank);
+  placeRoots(rig, o, hover, rig.bank);
   // Wings flutter around the painted root; faster while moving.
   const flapHz = idle ? 15 : 24;
-  rig.wings.forEach((w, i) => {
-    const flap = Math.sin(rig.t * flapHz + i * 0.85 + rig.seed) * (idle ? 0.16 : 0.28) * w.flap;
-    w.im.setRotation(flap);
-  });
+  const flapOf = (w, i) => Math.sin(rig.t * flapHz + i * 0.85 + rig.seed) * (idle ? 0.16 : 0.28) * w.flap;
+  rig.wings.forEach((w, i) => w.im.setRotation(flapOf(w, i)));
+  rig.kitB?.wings?.forEach((w, i) => w.im.setRotation(flapOf(w, i)));
   // Abdomen trails the bank and sways slightly.
   const trail = -rig.bank * 0.5 + Math.sin(rig.t * 2.4 + rig.seed) * (idle ? 0.03 : 0.06);
   rig.abdomen.setRotation(trail);
+  rig.kitB?.abdomen?.setRotation(trail);
   tintAll(rig, o.tint);
   rig.g0.setVisible(false);
 }
@@ -362,7 +457,7 @@ function tickWalker(rig, o, idle) {
   const bob = tickWalkLegs(rig, idle, o.dt);
   // Heavy types lean a little with the stride.
   const bank = rig.C.heavy ? Math.sin((rig.phase || 0) * TAU) * 0.03 * (rig.gaitOn || 0) : 0;
-  placeRoot(rig, o, bob, bank);
+  placeRoots(rig, o, bob, bank);
   // Body stays put in the container (identity of the painting); bob is on the root.
   if (rig.dust) drawDust(rig, o.depth);
   else rig.g0.setVisible(false);
@@ -374,13 +469,15 @@ function tickWyrm(rig, o, idle) {
   const amp = (idle ? 2.4 : 6.2 + 3.5 * speedF);
   const freq = idle ? 1.7 : 3.1 + 1.4 * speedF;
   const bank = clamp((rig.angVel || 0) * 0.08, -0.12, 0.12);
-  placeRoot(rig, o, 0, bank);
-  for (const s of rig.segs) {
+  placeRoots(rig, o, 0, bank);
+  const poseSeg = (s) => {
     const wave = Math.sin(rig.t * freq - s.t * TAU) * amp;
     const tw = Math.cos(rig.t * freq - s.t * TAU) * (idle ? 0.035 : 0.09);
     s.im.setPosition(s.pivot[0] - FOOT.x + s.n[0] * wave, s.pivot[1] - FOOT.y + s.n[1] * wave)
       .setRotation(tw);
-  }
+  };
+  for (const s of rig.segs) poseSeg(s);
+  if (rig.kitB?.segs) for (const s of rig.kitB.segs) poseSeg(s);
   tintAll(rig, o.tint);
   rig.g0.setVisible(false);
 }

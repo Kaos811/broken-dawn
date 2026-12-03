@@ -725,9 +725,11 @@ export default class WorldScene extends Phaser.Scene {
       const tint = locked ? 0x9a9a9a : 0xffffff;
       if (s.rig && rigSet.has(s)) {
         let wantTh = null;
-        if (threat) wantTh = threat < 0 ? Math.PI : 0;
+        if (s.forceTh != null) wantTh = s.forceTh;
+        else if (threat) wantTh = threat < 0 ? Math.PI : 0;
         else if (stepping && (Math.abs(vx) > 2 || Math.abs(vy) > 2)) wantTh = Math.atan2(vy, vx);
         tickCreatureRig(s.rig, { x, y, vx, vy, walking: stepping, dt, wantTh, tint, depth: 10 + y / SIZE });
+        if (s.rig.shownFace != null) s.roam.face = s.rig.shownFace;
         // Keep the billboard in the breathe test and pick() box, but hide it under the rig.
         s.img.setAlpha(0).setScale(s.base * q.sx, s.base * q.sy).setPosition(x, y).setRotation(0).setFlipX(false);
         s.img.setDepth(10 + y / SIZE);
