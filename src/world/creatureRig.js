@@ -53,6 +53,8 @@ export const RIG_MIN_ZOOM = 0.48;  // below this, fall back to the flat cr-<type
 function tex(scene, key) { return scene.textures.exists(key); }
 
 export function buildCreatureRig(scene, type, seed = 1) {
+  let rs = (seed >>> 0) || 1;
+  const rnd = () => { rs = (Math.imul(rs ^ (rs >>> 15), 2246822519) + 0x6d2b79f5) >>> 0; return (rs >>> 8) / 16777216; };
   if (type !== 'scuttler') return buildTypedRig(scene, type, seed);
   const C = RIGS[type];
   if (!C || !tex(scene, 'rig-scuttler-body')) return null;
@@ -71,11 +73,11 @@ export function buildCreatureRig(scene, type, seed = 1) {
   const rig = {
     type, C, k: K, scene,
     x: 0, y: 0, th: 0, v: 0, vx: 0, vy: 0, prevX: 0, prevY: 0, inited: false,
-    t: 0, seed: seed * 7.3, rngT: 0,
-    shellAng: 0, yaw: 0, lookAt: 0, breath: Math.random() * TAU,
+    t: 0, seed: seed * 7.3, rngT: 0, rnd, ph: rnd() * TAU,
+    shellAng: 0, yaw: 0, lookAt: 0, breath: rnd() * TAU,
     mand: 0.1, mandT: 0.1, chewAt: 1, sway: 0, roll: 0, bodyZ: 9 * K, br: 0,
-    ant: [-1, 1].map((side) => ({ side, tw: 0, tv: 0, next: 0.5 + Math.random() * 1.5 })),
-    nextShuffle: 1 + Math.random(), nextLook: 1 + Math.random(),
+    ant: [-1, 1].map((side) => ({ side, tw: 0, tv: 0, next: 0.5 + rnd() * 1.5 })),
+    nextShuffle: 1 + rnd() * 2, nextLook: 1,
     g0: scene.add.graphics().setVisible(false),
     gGlow: scene.add.graphics().setVisible(false),
     legs,
@@ -162,24 +164,22 @@ function updateBody(rig, dt, idle) {
   rig.shellAng += angDiff(rig.shellAng, rig.th) * clamp(dt * 5.5, 0, 1);
   const lag = clamp(angDiff(rig.th, rig.shellAng), -0.35, 0.35);
   rig.shellAng = rig.th + lag;
-  if (idle && rig.t > rig.nextLook) {
-    rig.lookAt = (Math.random() - 0.5) * 0.7;
-    rig.nextLook = rig.t + 0.6 + Math.random() * 1.2;
-  }
+  // Smooth head look: two slow sines with a per-rig phase (no random snaps).
+  if (idle) rig.lookAt = 0.34 * Math.sin(TAU * rig.t / 5.3 + rig.ph) + 0.1 * Math.sin(TAU * rig.t / 2.1 + rig.ph * 1.7);
   rig.yaw += (rig.lookAt - rig.yaw) * clamp(dt * 5, 0, 1);
   if (rig.t > rig.chewAt) {
-    rig.mandT = rig.mandT > 0.15 ? 0.05 : 0.18 + Math.random() * 0.12;
-    rig.chewAt = rig.t + (rig.v > 5 ? 0.6 : 0.25 + Math.random() * 0.9);
+    rig.mandT = rig.mandT > 0.15 ? 0.05 : 0.18 + rig.rnd() * 0.12;
+    rig.chewAt = rig.t + (rig.v > 5 ? 0.6 : 0.25 + rig.rnd() * 0.9);
   }
   rig.mand += (rig.mandT - rig.mand) * clamp(dt * 9, 0, 1);
   for (const A of rig.ant) {
-    if (rig.t > A.next) { A.tv += (Math.random() - 0.35) * (rig.v > 5 ? 6 : 14); A.next = rig.t + (rig.v > 5 ? 0.4 + Math.random() * 0.8 : 0.3 + Math.random() * 1.6); }
+    if (rig.t > A.next) { A.tv += (rig.rnd() - 0.35) * (rig.v > 5 ? 6 : 14); A.next = rig.t + (rig.v > 5 ? 0.4 + rig.rnd() * 0.8 : 0.3 + rig.rnd() * 1.6); }
     A.tv += (-90 * A.tw - 9 * A.tv) * dt; A.tw += A.tv * dt;
   }
   if (idle && rig.t > rig.nextShuffle) {
-    const L = rig.legs[Math.floor(Math.random() * 8)];
-    if (!L.stepping) startStep(L, 0.22, (Math.random() - 0.5) * 7 * K);
-    rig.nextShuffle = rig.t + 0.5 + Math.random() * 0.9;
+    const L = rig.legs[Math.floor(rig.rnd() * 8)];
+    if (!L.stepping) startStep(L, 0.22, (rig.rnd() - 0.5) * 7 * K);
+    rig.nextShuffle = rig.t + 1.2 + rig.rnd() * 1.4;
   }
 }
 
@@ -238,7 +238,7 @@ function drawRig(rig, depthBase, tint) {
   rig.mandL.setPosition(mL.x, mL.y).setRotation(hy + Math.PI / 2 - rig.mand - C.mandSplay).setDepth(depth + 0.32).setVisible(true);
   rig.mandR.setPosition(mR.x, mR.y).setRotation(hy + Math.PI / 2 + rig.mand + C.mandSplay).setDepth(depth + 0.32).setVisible(true);
   const waist = lw(rig, 0, C.shellPivotY * K, th, bp.x, bp.y - z * 0.4);
-  const br = rig.br, bs = rig.v > 5 ? 0.008 : 0.022;
+  const br = rig.br, bs = rig.v > 5 ? 0.008 : 0.04;
   rig.shell.setPosition(waist.x, waist.y).setRotation(rig.shellAng + Math.PI / 2 + rig.roll).setDepth(depth + 0.3)
     .setScale(rig.shellBase * (1 + br * bs) * (1 - Math.abs(rig.roll) * 0.6), rig.shellBase * (1 + br * bs * 0.5))
     .setVisible(true);

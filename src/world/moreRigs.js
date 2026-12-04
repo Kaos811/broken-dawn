@@ -105,12 +105,12 @@ const PARTS = {
   },
   wyrm: {
     segs: [
-      { key: 'rig-wyrm-head', box: [32, 22, 140, 157], pivot: [80.0, 100.5], t: 0.07, n: [-0.914, -0.406] },
-      { key: 'rig-wyrm-seg0', box: [63, 6, 182, 114], pivot: [123.5, 50.9], t: 0.22, n: [-0.100, -0.995] },
-      { key: 'rig-wyrm-seg1', box: [135, 7, 223, 120], pivot: [172.2, 70.6], t: 0.38, n: [0.521, -0.853] },
-      { key: 'rig-wyrm-seg2', box: [135, 68, 224, 182], pivot: [190.6, 121.3], t: 0.54, n: [0.998, -0.055] },
-      { key: 'rig-wyrm-seg3', box: [119, 122, 222, 251], pivot: [166.3, 176.9], t: 0.71, n: [0.707, 0.707] },
-      { key: 'rig-wyrm-tail', box: [32, 144, 164, 254], pivot: [97.4, 199.2], t: 0.90, n: [0.000, 1.000] },
+      { key: 'rig-wyrm-head', box: [33, 20, 143, 161], pivot: [80.0, 100.5], t: 0.07, n: [-0.914, -0.406] },
+      { key: 'rig-wyrm-seg0', box: [61, 7, 187, 119], pivot: [123.5, 50.9], t: 0.22, n: [-0.100, -0.995] },
+      { key: 'rig-wyrm-seg1', box: [129, 7, 222, 122], pivot: [172.2, 70.6], t: 0.38, n: [0.521, -0.853] },
+      { key: 'rig-wyrm-seg2', box: [133, 64, 223, 188], pivot: [190.6, 121.3], t: 0.54, n: [0.998, -0.055] },
+      { key: 'rig-wyrm-seg3', box: [113, 116, 221, 252], pivot: [166.3, 176.9], t: 0.71, n: [0.707, 0.707] },
+      { key: 'rig-wyrm-tail', box: [33, 142, 170, 253], pivot: [97.4, 199.2], t: 0.90, n: [0.000, 1.000] },
     ],
   },
 };
@@ -212,23 +212,8 @@ function tickWalkLegs(rig, idle, dt) {
     const per = gaitPeriod(C, speedTex);
     rig.phase += dt / per;
   } else {
-    // Occasional in-place shuffles so walkers don't freeze solid at the lair.
-    if (rig.nextShuffle == null) rig.nextShuffle = 0.5 + (rig.seed % 9) * 0.18;
-    if (rig.t >= (rig.nextShuffle ?? 0) && (rig.shuffleT == null || rig.shuffleT >= (rig.shuffleDur ?? 0))) {
-      rig.shuffleT = 0;
-      rig.shuffleDur = C.heavy ? 1.05 : 0.62;
-      rig.nextShuffle = rig.t + (C.heavy ? 2.0 : 1.25) + (rig.seed % 8) * 0.22;
-    }
-    if (rig.shuffleT != null && rig.shuffleT < (rig.shuffleDur ?? 0)) {
-      rig.shuffleT += dt;
-      rig.gaitOn = C.heavy ? 0.45 : 0.62;
-      const per = C.period[1] * (C.heavy ? 1.15 : 1);
-      rig.phase += dt / per;
-    } else {
-      rig.gaitOn = lerp(rig.gaitOn ?? 0, 0, clamp(dt * 6, 0, 1));
-      if (rig.gaitOn < 0.04) { rig.gaitOn = 0; rig.phase = 0; }
-      else rig.phase += dt * 0.15;
-    }
+    rig.gaitOn = lerp(rig.gaitOn ?? 0, 0, clamp(dt * 6, 0, 1));
+    if (rig.gaitOn < 0.04) { rig.gaitOn = 0; rig.phase = 0; }
   }
   const on = rig.gaitOn, duty = C.duty, stride = C.stride, liftH = C.lift;
   let plant = 0;
@@ -366,52 +351,103 @@ export function buildTypedRig(scene, type, seed = 1) {
   return buildWalker(scene, type, seed);
 }
 
+// ---- Idle (stationary World map): eased sine loops only, per-creature phase and period. ----
+// Amplitudes are in texture px / radians and sized to read at the default World zoom (0.55).
+const IDLE = {
+  hound: { breath: [2.5, 0.045, -0.015], shift: [3.9, 14, 0.04, 1.5], look: [7.4, 0.07], rear: [214, 196] },
+  golem: { breath: [3.7, 0.035, -0.012], shift: [5.2, 16, 0.055, 5], lift: 7 },
+  behemoth: { breath: [4.6, 0.062, -0.02], shift: [6.6, 12, 0.035, 3] },
+};
+const wave = (rig, per, off = 0) => Math.sin(TAU * rig.t / (per * rig.pv) + rig.ph + off);
+const bump = (s) => (s > 0 ? s * s * s : 0); // smooth one-sided pulse (zero slope at both ends)
+function seedPhase(rig) {
+  if (rig.ph != null) return;
+  const s = rig.seed >>> 0;
+  rig.ph = ((s % 10007) / 10007) * TAU;
+  rig.pv = 0.88 + ((s >>> 14) % 97) / 400; // 0.88 .. 1.12 period scale, so neighbours never sync
+}
+function rotAbout(px, py, cx, cy, r) {
+  const c = Math.cos(r), s = Math.sin(r), dx = px - cx, dy = py - cy;
+  return [cx + dx * c - dy * s, cy + dx * s + dy * c];
+}
+function aimLeg(L, hx, hy, fx, fy) {
+  // texture coords in, container coords out: hip follows the body, foot stays planted
+  const rx = L.foot[0] - L.hip[0], ry = L.foot[1] - L.hip[1];
+  const dx = fx - hx, dy = fy - hy;
+  const rest = Math.hypot(rx, ry) || 1, len = Math.hypot(dx, dy) || 1;
+  L.im.setPosition(hx - FOOT.x, hy - FOOT.y)
+    .setRotation(clamp(Math.atan2(dy, dx) - Math.atan2(ry, rx), -0.2, 0.2))
+    .setScale(1, clamp(len / rest, 0.86, 1.14));
+}
+function tickWalkerIdle(rig, o) {
+  seedPhase(rig);
+  const I = IDLE[rig.type] ?? IDLE.golem;
+  const b = wave(rig, I.breath[0]);
+  const sx = 1 + I.breath[2] * b, sy = 1 + I.breath[1] * b;
+  const w = wave(rig, I.shift[0], 1.3);
+  const bx = I.shift[1] * w, by = I.shift[3] * Math.abs(w), rs = -I.shift[2] * w;
+  const look = I.look ? I.look[1] * bump(wave(rig, I.look[0], 2.1)) : 0;
+  // body: breathe about the feet, shift/lean about the feet, then lift the head about the rear feet
+  const map = (x, y) => {
+    let px = FOOT.x + (x - FOOT.x) * sx, py = FOOT.y + (y - FOOT.y) * sy;
+    [px, py] = rotAbout(px, py, FOOT.x, FOOT.y, rs);
+    px += bx; py += by;
+    if (look) [px, py] = rotAbout(px, py, I.rear[0], I.rear[1], look);
+    return [px, py];
+  };
+  const [ox, oy] = map(FOOT.x, FOOT.y);
+  rig.body.setPosition(ox - FOOT.x, oy - FOOT.y).setRotation(rs + look).setScale(sx, sy);
+  for (const L of rig.legs) {
+    const [hx, hy] = map(L.hip[0], L.hip[1]);
+    let fx = L.foot[0], fy = L.foot[1];
+    if (I.lift) { // weight transfer: the unloaded pair eases a foot off the ground at the end of the sway
+      const front = L.hip[0] < FOOT.x;
+      const un = front ? Math.max(0, w) : Math.max(0, -w);
+      fy -= I.lift * smooth(clamp((un - 0.55) / 0.45, 0, 1));
+    }
+    aimLeg(L, hx, hy, fx, fy);
+  }
+  placeRoot(rig, o, 0, 0);
+  rig.g0.setVisible(false);
+  tintAll(rig, o.tint);
+}
+
 function tickDrone(rig, o, idle) {
-  const C = rig.C, dt = o.dt;
-  const speedF = clamp(rig.v / C.maxV, 0, 1);
-  const hover = (C.hover + Math.sin(rig.t * 3.15 + rig.seed) * 3.8 + Math.sin(rig.t * 1.6 + rig.seed) * 1.1 + speedF * 2);
-  const wantBank = clamp((rig.angVel || 0) * 0.14, -0.22, 0.22) + Math.sin(rig.t * 1.2 + rig.seed) * 0.04;
-  rig.bank = lerp(rig.bank ?? 0, wantBank, clamp(dt * 5, 0, 1));
+  seedPhase(rig);
+  // clear hover bob (two blended sines), slow bank sway, fast wing flutter with a slow beat
+  const hover = rig.C.hover + 7.5 * wave(rig, 1.9) + 1.6 * wave(rig, 0.83, 0.7);
+  rig.bank = 0.075 * wave(rig, 3.3, 0.4);
   placeRoot(rig, o, hover, rig.bank);
-  // Wings flutter around the painted root; faster while moving.
-  const flapHz = idle ? 15 : 24;
+  const beat = 0.75 + 0.25 * wave(rig, 1.1, 1.9);
   rig.wings.forEach((w, i) => {
-    const flap = Math.sin(rig.t * flapHz + i * 0.85 + rig.seed) * (idle ? 0.16 : 0.28) * w.flap;
-    w.im.setRotation(flap);
+    w.im.setRotation(Math.sin(rig.t * TAU * 4.2 + i * 0.85 + rig.ph) * 0.24 * beat * w.flap);
   });
-  // Abdomen trails the bank and sways slightly.
-  const trail = -rig.bank * 0.5 + Math.sin(rig.t * 2.4 + rig.seed) * (idle ? 0.03 : 0.06);
-  rig.abdomen.setRotation(trail);
+  rig.abdomen.setRotation(-rig.bank * 0.6 + 0.05 * wave(rig, 2.3, 2.6));
   tintAll(rig, o.tint);
   rig.g0.setVisible(false);
 }
 
 function tickWalker(rig, o, idle) {
+  if (idle) return tickWalkerIdle(rig, o);
   const bob = tickWalkLegs(rig, idle, o.dt);
-  const breath = Math.sin(rig.t * 2.05 + rig.seed) * 0.022;
-  const weight = Math.sin(rig.t * 1.08 + rig.seed * 0.6) * 0.038;
-  const strideLean = rig.C.heavy ? Math.sin((rig.phase || 0) * TAU) * 0.03 * (rig.gaitOn || 0) : Math.sin((rig.phase || 0) * TAU * 2) * 0.02 * (rig.gaitOn || 0);
-  const bank = strideLean + weight;
-  const breathBob = Math.max(0, -breath) * 1.6;
-  placeRoot(rig, o, bob + breathBob, bank, 1 + breath);
-  // Subtle look / weight on the body plate (head is painted on the body, not a separate part).
-  if (rig.body?.setRotation) rig.body.setRotation(Math.sin(rig.t * 1.25 + rig.seed * 0.4) * 0.03);
+  const bank = rig.C.heavy ? Math.sin((rig.phase || 0) * TAU) * 0.03 * (rig.gaitOn || 0) : 0;
+  placeRoot(rig, o, bob, bank);
   if (rig.dust) drawDust(rig, o.depth);
   else rig.g0.setVisible(false);
   tintAll(rig, o.tint);
 }
 
 function tickWyrm(rig, o, idle) {
-  const speedF = clamp(rig.v / rig.C.maxV, 0, 1);
-  const amp = (idle ? 3.2 : 6.2 + 3.5 * speedF);
-  const freq = idle ? 1.85 : 3.1 + 1.4 * speedF;
-  const bank = clamp((rig.angVel || 0) * 0.08, -0.12, 0.12);
-  placeRoot(rig, o, 0, bank);
+  seedPhase(rig);
+  // coil ripple travelling head -> tail; segments overlap ~5 px so neighbours never open a gap
+  const amp = 10, per = 2.6;
+  const breath = 1 + 0.022 * wave(rig, 3.4, 0.9);
+  placeRoot(rig, o, 0, 0.02 * wave(rig, 5.1, 0.3), breath);
   for (const s of rig.segs) {
-    const wave = Math.sin(rig.t * freq - s.t * TAU) * amp;
-    const tw = Math.cos(rig.t * freq - s.t * TAU) * (idle ? 0.035 : 0.09);
-    s.im.setPosition(s.pivot[0] - FOOT.x + s.n[0] * wave, s.pivot[1] - FOOT.y + s.n[1] * wave)
-      .setRotation(tw);
+    const ph = TAU * rig.t / (per * rig.pv) + rig.ph - s.t * Math.PI;
+    const d = Math.sin(ph) * amp;
+    s.im.setPosition(s.pivot[0] - FOOT.x + s.n[0] * d, s.pivot[1] - FOOT.y + s.n[1] * d)
+      .setRotation(Math.cos(ph) * 0.055);
   }
   tintAll(rig, o.tint);
   rig.g0.setVisible(false);

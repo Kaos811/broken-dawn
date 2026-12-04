@@ -43,8 +43,7 @@ export function idlePose(I, t, dt) {
     const h = Math.sin(TAU * t / I.bob + I.ph); dy = -3.5 * h; sh = 1 - 0.1 * h;          // hover bob; shadow pulses opposite
     sx *= 1 + 0.012 * Math.sin(TAU * t / I.flut);                                        // tiny wing flutter
   } else if (I.type === 'hound' || I.type === 'scuttler') {
-    if (t > I.next) { I.next = t + 3 + Math.random() * 5; I.tdx = (Math.random() * 2 - 1) * 3; I.tda = (Math.random() * 2 - 1) * 0.03; }
-    const k = Math.min(1, dt * 3); I.dx += (I.tdx - I.dx) * k; I.da += (I.tda - I.da) * k; dx = I.dx; ang = I.da; // weight shift / small turn
+    const w = Math.sin(TAU * t / (I.per * 1.7) + I.ph * 1.3); dx = 2.6 * w; ang = 0.026 * Math.sin(TAU * t / (I.per * 2.3) + I.ph); // eased sine weight shift / small turn
   } else if (I.type === 'wyrm') {
     const w = Math.sin(TAU * t / I.sway + I.ph); ang = 0.025 * w; dx = 2 * w;              // slow coil sway
   }
@@ -59,7 +58,7 @@ function hash32(s) { let h = 2166136261; const t = String(s); for (let i = 0; i 
 function easeSmooth(u) { const x = u < 0 ? 0 : u > 1 ? 1 : u; return x * x * (3 - 2 * x); }
 export function newRoam(type, id) {
   const rng = mulberry32(hash32(id) ^ 0x9e3779b9);
-  // Option A: stay at the lair. Face is fixed per lair (paintings face left at +1).
+  // Option A: stationary on its own spot. Face is fixed per creature (paintings face left at +1).
   const face = (hash32(id) & 1) ? 1 : -1;
   return { type, rng, x: 0, y: 0, ax: 0, ay: 0, bx: 0, by: 0, u: 1, dur: 0.4, wait: 0.3 + rng() * 1.2, walking: false, face, arc: rng() * TAU, stay: true };
 }
@@ -250,7 +249,7 @@ export default class WorldScene extends Phaser.Scene {
       if (Math.hypot(x - c.x, y - c.y) < (WORLD.citadelRadius + 2) * T || !clear(x, y, 50)) continue;
       if (k < 0.32) this.prop(x, y, `crystal-${1 + Math.floor(rnd() * 4)}`, { w: 70 + rnd() * 50, depth: 2 + y / SIZE, flip: rnd() > 0.5 });
       else if (k < 0.62) this.prop(x, y, `ruin-${1 + Math.floor(rnd() * 3)}`, { w: 110 + rnd() * 90, depth: 0.8, alpha: 0.9, flip: rnd() > 0.5 });
-      else if (k < 0.7) this.prop(x, y, 'lair-tower', { w: 110 + rnd() * 40, depth: 2 + y / SIZE, flip: rnd() > 0.5 });
+      // (preview: scattered lair-tower decor removed; lairs are seeded landmarks in syncLairs, kept clear of creatures)
     }
     // Rift Citadel + pale-teal contested dome (LOCKED)
     const cw = WORLD.citadelRadius * 2 * T;
@@ -329,8 +328,42 @@ export default class WorldScene extends Phaser.Scene {
     this.cullKey = key;
     const m = 300, x0 = v.x - m, y0 = v.y - m, x1 = v.right + m, y1 = v.bottom + m;
     let shown = 0;
-    for (const im of this.props) { const vis = im.x > x0 && im.x < x1 && im.y > y0 && im.y < y1; im.setVisible(vis); if (vis) shown++; }
+    for (const im of this.props) { const vis = im.x > x0 && im.x < x1 && im.y > y0 && im.y < y1 && !im.getData('blocked'); im.setVisible(vis); if (vis) shown++; }
     this.propsShown = shown;
+  }
+
+  // Preview (world-idle): lairs are landmarks on their own seeded spots, not under creatures. Stable per save
+  // (world seed). A lair hides while any creature / node / base / the Citadel is within spacing of it, so a
+  // creature never stands on a lair even after respawns. Purely visual: hunts, travel and saves ignore lairs.
+  syncLairs() {
+    const seed = store.world.snapshot().seed >>> 0;
+    if (this.lairSeed !== seed) {
+      for (const im of this.lairMarks ?? []) { im.destroy(); this.props = this.props.filter((p) => p !== im); }
+      this.lairMarks = [];
+      this.lairSeed = seed;
+      const rnd = mulberry32(seed ^ 0x1a1e5);
+      const frames = Object.values(LAIR_OF), spots = [];
+      for (let tries = 0; tries < 900 && spots.length < 34; tries++) {
+        const x = 3 + rnd() * (WORLD.size - 6), y = 3 + rnd() * (WORLD.size - 6);
+        if (Math.hypot(x - CENTER.x, y - CENTER.y) < WORLD.citadelRadius + 3) continue;
+        if (spots.some((q) => Math.hypot(q.x - x, q.y - y) < 7)) continue;
+        spots.push({ x, y });
+        const f = frames[Math.floor(rnd() * frames.length)];
+        const w = tileToWorld(x, y);
+        const im = this.prop(w.x, w.y, f, { w: (LAIR_W[f] ?? 140) * (0.8 + rnd() * 0.25), depth: 0.9, alpha: 0.65, flip: rnd() > 0.5 });
+        im.setOrigin(0.5, 0.6).setData('lair', true).setData('tile', { x, y });
+        this.lairMarks.push(im);
+      }
+      this.cullKey = null;
+    }
+    const ents = store.world.entities();
+    let changed = false;
+    for (const im of this.lairMarks) {
+      const p = im.getData('tile');
+      const blocked = ents.some((e) => { const d = Math.hypot(e.x - p.x, e.y - p.y); return e.kind === 'citadel' ? d < WORLD.citadelRadius + 3 : e.kind === 'base' ? d < WORLD.baseClear + 0.5 : d < WORLD.minSpacing + 0.3; });
+      if (blocked !== !!im.getData('blocked')) { im.setData('blocked', blocked); if (blocked) im.setVisible(false); changed = true; }
+    }
+    if (changed) this.cull(true);
   }
 
   // ------------------------------------------------------------ sync ---
@@ -343,11 +376,9 @@ export default class WorldScene extends Phaser.Scene {
       let s = this.crSprites.get(e.id);
       const p = tileToWorld(e.x, e.y);
       if (!s) {
-        // stage 20: natural scale, feet on the tile centre, soft contact shadow, smaller faded lair, idle motion
+        // stage 20: natural scale, feet on the tile centre, soft contact shadow, idle motion. Preview: no lair under
+        // the creature (lairs are separate landmarks, see syncLairs); the level tag and pick ride on the creature.
         const boss = !!CREATURES[e.type].rallyOnly, W = CR_W[e.type] ?? 110, hover = e.type === 'drone' ? 16 : 0;
-        const lf = LAIR_OF[e.type] ?? 'lair-crater';
-        const lair = this.add.image(p.x, p.y + 4, 'wmap', lf).setOrigin(0.5, 0.6).setDepth(0.9).setAlpha(0.8);
-        lair.setScale(W * 1.1 / lair.width).setAlpha(0.65);
         const fy = p.y + W * 0.12;
         const shadow = this.add.image(p.x + W * 0.04, fy, 'wmap', 'shadow').setDepth(9.99 + p.y / SIZE).setAlpha(0.5);
         const img = this.add.image(p.x, fy - hover, `cr-${e.type}`).setOrigin(0.5, 0.97).setDepth(10 + p.y / SIZE);
@@ -357,14 +388,14 @@ export default class WorldScene extends Phaser.Scene {
         if (boss) img.setData('boss', true);
         let shimmer = null;
         if (boss) shimmer = this.add.image(img.x, img.y, `cr-${e.type}`).setOrigin(0.5, 0.97).setScale(base).setBlendMode('ADD').setTint(0x2fe0c8).setAlpha(0).setDepth(img.depth + 0.0001);
-        // Pin the tag south of the lair with a hash-based side offset so close neighbours start apart.
+        // Pin the tag just south of the creature's feet with a hash-based side offset so close neighbours start apart.
         // separateCreatureTags() then nudges leftover overlaps; fade later if a body passes over it.
         const side = (hash32(e.id) & 1) ? 1 : -1;
         const tagX = p.x + side * Math.min(52, 16 + W * 0.14);
-        const tagY = lair.y + lair.displayHeight * 0.42 + 10 + Math.min(36, W * 0.1);
+        const tagY = fy + 14 + Math.min(36, W * 0.1);
         const badge = this.levelTag(tagX, tagY, { depth: 11, min: 0.33 });
         const lock = this.add.text(p.x + 30, p.y - 54, '', { fontSize: '1px' }).setVisible(false); // kept for old hooks; the lock is drawn in the tag
-        s = { img, badge, lock, lair, shadow, shimmer, e, base, x0: img.x, y0: img.y, sx0: shadow.scaleX, sy0: shadow.scaleY, shx0: shadow.x, shy0: shadow.y, badgeX: tagX, badgeY: tagY, idle: newIdle(e.type), roam: newRoam(e.type, e.id), rig: hasCreatureRig(e.type) ? buildCreatureRig(this, e.type, hash32(e.id)) : null };
+        s = { img, badge, lock, shadow, tx: p.x, ty: p.y, shimmer, e, base, x0: img.x, y0: img.y, sx0: shadow.scaleX, sy0: shadow.scaleY, shx0: shadow.x, shy0: shadow.y, badgeX: tagX, badgeY: tagY, idle: newIdle(e.type), roam: newRoam(e.type, e.id), rig: hasCreatureRig(e.type) ? buildCreatureRig(this, e.type, hash32(e.id)) : null };
         this.crSprites.set(e.id, s);
         if (!force) { img.setAlpha(0); this.tweens.add({ targets: img, alpha: 1, duration: 500 }); }
       }
@@ -377,7 +408,8 @@ export default class WorldScene extends Phaser.Scene {
       s.img.setTint(locked ? 0x9a9a9a : 0xffffff);
     }
     this.syncNodes(force);
-    for (const [id, s] of this.crSprites) if (!live.has(id)) { destroyCreatureRig(s.rig); s.img.destroy(); s.badge.destroy(); s.lock.destroy(); s.lair.destroy(); s.shadow.destroy(); s.shimmer?.destroy(); this.crSprites.delete(id); if (this.selected === id) this.select(null); }
+    this.syncLairs();
+    for (const [id, s] of this.crSprites) if (!live.has(id)) { destroyCreatureRig(s.rig); s.img.destroy(); s.badge.destroy(); s.lock.destroy(); s.shadow.destroy(); s.shimmer?.destroy(); this.crSprites.delete(id); if (this.selected === id) this.select(null); }
   }
 
   // Stage 16: Alloy nodes: full crystal, drained stump, or the gathering camp while a squad mines it.
@@ -714,7 +746,7 @@ export default class WorldScene extends Phaser.Scene {
       if (!vis) { hideCreatureRig(s.rig); continue; }
       this.idleAnimated++;
       if (!s.roam) s.roam = newRoam(s.e.type, s.e.id);
-      // Option A: no wandering, no turning. Idle motion only, at the lair, fixed facing.
+      // Option A: no wandering, no turning. Idle motion only, on the creature's own spot, fixed facing.
       s.roam.x = 0; s.roam.y = 0; s.roam.walking = false;
       const q = idlePose(s.idle, t, dt);
       const x = s.x0 + q.dx;
@@ -724,7 +756,7 @@ export default class WorldScene extends Phaser.Scene {
       const flip = s.roam.face < 0;
       if (s.rig && rigSet.has(s)) {
         const wantTh = s.roam.face < 0 ? 0 : Math.PI;
-        tickCreatureRig(s.rig, { x, y, vx: 0, vy: 0, walking: false, dt, wantTh, tint, depth: 10 + y / SIZE, fixedFace: s.roam.face });
+        tickCreatureRig(s.rig, { x: s.x0, y: s.y0, vx: 0, vy: 0, walking: false, dt, wantTh, tint, depth: 10 + s.y0 / SIZE, fixedFace: s.roam.face });
         // Keep the billboard in the breathe test and pick() box, but hide it under the rig.
         s.img.setAlpha(0).setScale(s.base * q.sx, s.base * q.sy).setPosition(x, y).setRotation(0).setFlipX(flip);
         s.img.setDepth(10 + y / SIZE);
@@ -741,7 +773,7 @@ export default class WorldScene extends Phaser.Scene {
           .setAlpha(0.07 + 0.07 * Math.sin(TAU * t / 2.7 + s.idle.ph)).setDepth(s.img.depth + 0.0001)
           .setVisible(!rigged);
       }
-      // Keep the lair tag at the nest, and fade it if a roaming body crosses it.
+      // Keep the level tag at the creature's feet; fade it if a neighbouring body overlaps it.
       if (s.badge?.active) {
         s.badge.setPosition(s.badgeX ?? s.badge.x, s.badgeY ?? s.badge.y);
         const reach = (CR_W[s.e.type] ?? 110) * 0.45;
