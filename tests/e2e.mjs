@@ -2732,8 +2732,8 @@ async function runStage19(url, label, takeShots = true) {
     await page.reload({ waitUntil: 'domcontentloaded' }); await ready();
     const g5 = await ev(() => __BD.store.state.goals?.i);
     check('stage 19: goal index below the new goal is unchanged by the migration', g5 === 5, String(g5));
-    const ver = await ev(async () => { for (const s of document.querySelectorAll('script[src]')) { const t = await (await fetch(s.src)).text(); if (t.includes('v0.16.0')) return 'v0.16.0'; } return null; });
-    check('stage 19: version reads (now) v0.16.0', !!ver, String(ver));
+    const ver = await ev(async () => { for (const s of document.querySelectorAll('script[src]')) { const t = await (await fetch(s.src)).text(); if (t.includes('v0.17.0')) return 'v0.17.0'; } return null; });
+    check('stage 19: version reads (now) v0.17.0', !!ver, String(ver));
     check('stage 19: no page errors', errors.length === 0, errors.join(' | '));
   } finally { await browser.close(); }
 }
