@@ -1,0 +1,150 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=390"><link rel="stylesheet" href="common.css">
+<style>
+.hdr{position:absolute;left:0;top:0;width:390px;height:137px;z-index:21;object-fit:cover;object-position:top}
+.sw{position:absolute;left:10px;right:10px;top:142px;height:46px;display:flex;gap:6px}
+.sw .t{flex:1;position:relative;height:100%}
+.sw .t .in{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font:700 16px 'Source Sans 3';letter-spacing:.5px}
+.sw .t small{font:600 11px 'Source Sans 3';color:var(--dim)}
+.sw .on .in{color:#ffe2a6;background:linear-gradient(#4a3412,#1c1306)}
+.sw .on small{color:#e8c27a}
+.sw .off .in{background:linear-gradient(#2a313b,#10141a);color:var(--text)}
+.sw .off{--rim:#56606f}
+.deck{position:absolute;top:196px;left:0;right:0;height:500px}
+.hero{position:absolute;left:12px;top:0;width:322px;height:486px}
+.peek{position:absolute;left:342px;top:14px;width:322px;height:458px;opacity:.92}
+.peek .gin{filter:brightness(.5) saturate(.85)}
+.peek .vl{position:absolute;left:8px;top:0;bottom:0;width:30px;display:flex;align-items:center;justify-content:center;z-index:6}
+.peek .vl b{writing-mode:vertical-rl;transform:rotate(180deg);font:700 15px 'Cinzel';letter-spacing:3px;color:#ffd27f;text-shadow:0 2px 5px #000;white-space:nowrap}
+.hero .gin{display:flex;flex-direction:column;background:#07090c}
+.hart{position:relative;height:312px;flex:none;overflow:hidden;background:#07090c}
+/* shared scene title */
+.htitle{position:absolute;left:0;right:0;top:22px;text-align:center;z-index:6}
+.htitle b{display:block;font:700 26px 'Cinzel';letter-spacing:3px;color:#ffd27f;text-shadow:0 3px 0 #2e1e06,0 4px 12px #000}
+.htitle span{font:600 12px 'Source Sans 3';color:#e8d6b0;text-shadow:0 1px 4px #000,0 0 8px #000}
+.live{position:absolute;left:8px;top:7px;z-index:6;font:700 8.5px 'Source Sans 3';letter-spacing:1.1px;color:#8ff8f2;display:flex;align-items:center;gap:4px;text-shadow:0 0 6px #000;background:rgba(0,0,0,.4);padding:1px 6px 1px 5px;border-radius:8px;border:1px solid rgba(31,181,176,.4)}
+.live i{width:6px;height:6px;border-radius:50%;background:#4dff9a;box-shadow:0 0 7px #4dff9a}
+/* featured plaque sitting in the scene */
+.fbust{position:absolute;left:8px;bottom:12px;z-index:7;display:flex;align-items:flex-end;gap:8px}
+.fbust .sframe{width:80px;height:102px;flex:none}
+.fcap{padding-bottom:4px}
+.tag{display:inline-block;font:700 9.5px 'Source Sans 3';letter-spacing:1.4px;padding:1px 6px;background:linear-gradient(#ffe2a6,#d9922e);color:#2a1703;clip-path:polygon(4px 0,100% 0,calc(100% - 4px) 100%,0 100%);text-shadow:none}
+.fcap .nm{font:700 19px 'Source Sans 3';line-height:1;margin-top:3px;text-shadow:0 2px 6px #000}
+.fcap .rr{font:600 11px 'Source Sans 3';color:#e8c27a;margin-top:1px;text-shadow:0 1px 4px #000}
+.fcap .bf{font:700 12px 'Source Sans 3';color:var(--cyan);margin-top:1px;text-shadow:0 1px 4px #000}
+/* ---- Leader: recruitment terminal + Beacon spire ---- */
+.term{position:absolute;inset:0}
+.term .spire{position:absolute;inset:0;background:url(art/banner-beacon-call.webp) 38% 18%/auto 130% no-repeat}
+.term .wall{position:absolute;inset:0;background:
+  repeating-linear-gradient(90deg,rgba(255,255,255,.04) 0 2px,transparent 2px 64px),
+  linear-gradient(rgba(16,22,30,.15),rgba(8,10,14,.2));pointer-events:none}
+.term .holo{position:absolute;inset:0;background:linear-gradient(rgba(20,180,180,.14),rgba(5,7,10,.2));pointer-events:none}
+.term .scan{position:absolute;inset:0;background:repeating-linear-gradient(rgba(0,0,0,.22) 0 1px,transparent 1px 3px);mix-blend-mode:multiply;opacity:.55;pointer-events:none}
+.term .glow{position:absolute;left:50%;top:46%;width:260px;height:200px;margin:-100px 0 0 -130px;background:radial-gradient(closest-side,rgba(255,170,60,.55),transparent);mix-blend-mode:screen;z-index:2}
+.term::after{content:'';position:absolute;left:0;right:0;bottom:0;height:58%;background:linear-gradient(transparent,rgba(8,10,14,.92) 78%);z-index:3;pointer-events:none}
+.lip{position:absolute;left:0;right:0;bottom:0;height:10px;z-index:5;background:linear-gradient(#ffe2a6,#d9922e 45%,#6b4a16);box-shadow:0 -3px 10px rgba(0,0,0,.55)}
+.lip i{position:absolute;top:1px;width:7px;height:7px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe2a6 0 28%,#2e1e06 32%);box-shadow:0 0 0 1px #000}
+.pool{position:absolute;right:8px;bottom:118px;z-index:7;display:flex;gap:3px;align-items:flex-end}
+.pool .sframe{width:36px;height:46px;flex:none;--c:5px}
+.pool .sin{--c:4px}
+.pool .tile{height:100%}
+.poolcap{position:absolute;right:8px;bottom:166px;z-index:7;font:700 8.5px 'Source Sans 3';letter-spacing:1.2px;color:#ffe2a6;text-shadow:0 1px 4px #000}
+/* ---- Gear: forge vault + glowing chest ---- */
+.forge{position:absolute;inset:0;background:#07090c}
+.forge .tiles{position:absolute;left:-80px;right:-80px;top:40px;height:360px;background:url(art/ground.webp) 0 0/140px;filter:brightness(.62) saturate(.95);transform:perspective(240px) rotateX(36deg);transform-origin:50% 0}
+.forge .veil{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 62%,transparent 20%,rgba(5,7,10,.72) 78%),linear-gradient(rgba(5,7,10,.55),transparent 28%,transparent 55%,rgba(8,10,14,.92) 92%);pointer-events:none;z-index:2}
+.forge .beam{position:absolute;left:50%;top:8px;width:200px;height:240px;margin-left:-100px;background:radial-gradient(ellipse at 50% 80%,rgba(63,240,255,.28),transparent 70%);mix-blend-mode:screen;z-index:2;pointer-events:none}
+.pad{position:absolute;left:50%;top:148px;width:200px;height:58px;margin-left:-100px;border-radius:50%;z-index:3;
+  background:radial-gradient(ellipse,rgba(40,230,220,.48),rgba(20,160,160,.16) 48%,transparent 72%);box-shadow:0 0 20px rgba(63,240,255,.4)}
+.chest{position:absolute;left:50%;top:54px;width:120px;margin-left:-60px;z-index:5;filter:drop-shadow(0 7px 6px rgba(0,0,0,.8)) drop-shadow(0 0 16px rgba(63,240,255,.55))}
+.fl{position:absolute;z-index:6;filter:drop-shadow(0 4px 4px #000) drop-shadow(0 0 9px rgba(63,240,255,.6))}
+/* body under the scene */
+.hbody{padding:6px 10px 0}
+.odds{display:flex;justify-content:space-between;align-items:center;padding:5px 7px;background:rgba(5,7,10,.78);border:1px solid #6b4a16;border-radius:13px}
+.chip{font-size:10px}
+.pr{display:flex;gap:8px;margin-top:7px}
+.pr>div{flex:1}
+.pr .row{display:flex;justify-content:space-between;font:700 10px 'Source Sans 3';color:#dffcff;margin-bottom:2px}
+.pr .row em{font-style:normal;color:#8ff8f2}
+.hbtns{display:flex;gap:8px;margin-top:10px}
+.hbtns .btnw{flex:1}.hbtns .btn{height:46px;font-size:16px}
+.meta{display:flex;justify-content:space-between;margin-top:7px;font:600 11px 'Source Sans 3';color:var(--dim)}
+.meta b{color:#e8c27a;font-weight:700}
+.dots{position:absolute;left:0;right:0;top:692px;display:flex;justify-content:center;gap:8px;align-items:center;font:700 10px 'Source Sans 3';color:var(--dim);letter-spacing:1px}
+.dots i{width:22px;height:5px;border-radius:3px;background:#2e3540}
+.dots i.on{background:var(--gold);box-shadow:0 0 8px rgba(255,179,71,.7)}
+.earn{position:absolute;left:12px;right:12px;top:712px;height:36px;display:flex;align-items:center;gap:8px;padding:0 10px;background:linear-gradient(#1b232e,#0d1117);border:1.5px solid #8a2a4a;border-radius:8px;font:600 11.5px 'Source Sans 3';color:var(--text)}
+.earn b{color:var(--core);letter-spacing:1px}
+.earn .btn{height:26px;font-size:12px;margin-left:auto;padding:0 12px}
+</style></head><body>
+<div class="stage"><div class="body"></div>
+<img class="hdr" src="chrome/hud-plaque-tabs.png">
+<div class="sw" id="sw"></div>
+<div class="deck" id="deck"></div>
+<div class="dots" id="dots"></div>
+<div class="earn"><img class="core" src="art/hud-core.webp" style="width:20px;height:23px"><span><b>CORES 24</b> · one wallet, two banners</span><div class="btnw"><div class="btn gold">Earn more</div></div></div>
+<img class="nav" src="chrome/nav.png"></div>
+<script>
+const V=new URLSearchParams(location.search).get('view')||'leader';
+const R={common:['Common','#9aa6b8',60],rare:['Rare','#4a8cff',28],epic:['Epic','#b05cff',10],legendary:['Legendary','#ffb347',2]};
+const odds=Object.values(R).map(r=>`<div class="chip"><span class="diamond" style="--c:${r[1]};width:8px;height:8px;margin-right:2px"></span>${r[0]} ${r[2]}%</div>`).join('');
+const core='<img class="core" src="art/hud-core.webp">';
+const lip=[18,80,150,220,286].map(x=>`<i style="left:${x}px"></i>`).join('');
+const pool=[['seren','legendary',1],['lyra','epic',1],['jax','epic',1],['nova','rare',0],['rook','common',0]]
+  .map(([id,r,own])=>`<div class="sframe" style="--rim:${own?{legendary:'#ffb347',epic:'#b05cff',rare:'#4a8cff',common:'#9aa6b8'}[r]:'#3b4452'}"><div class="sin tile ${own?'':'dim'}" style="height:100%"><img src="art/leader-${id}.webp"></div></div>`).join('');
+
+const sceneL=`<div class="term">
+  <div class="spire"></div><div class="wall"></div><div class="glow"></div><div class="holo"></div><div class="scan"></div>
+  <div class="live"><i></i>LIVE</div>
+  <div class="htitle"><b>BEACON CALL</b><span>Recruitment Terminal · 11 in the pool</span></div>
+  <div class="fbust"><div class="sframe shadow" style="--rim:#ffb347"><div class="sin tile" style="height:100%"><img src="art/leader-kael.webp"></div></div>
+    <div class="fcap"><span class="tag">FEATURED</span><div class="nm" style="color:#ffc46b">Kael</div><div class="rr">Legendary · Lightbringer</div><div class="bf">+25% Bearer ATK</div></div></div>
+  <div class="poolcap">POOL · 6/11</div>
+  <div class="pool">${pool}</div>
+  <div class="lip">${lip}</div>
+</div>`;
+
+const sceneG=`<div class="forge">
+  <div class="tiles"></div><div class="beam"></div><div class="veil"></div>
+  <div class="live"><i></i>ONLINE</div>
+  <div class="htitle"><b>ARMORY FORGE</b><span>Forge Vault · Armor &amp; Weapons</span></div>
+  <div class="pad"></div>
+  <img class="fl" src="art/gear-beaconEdge.webp" style="left:4px;top:78px;width:74px;transform:rotate(-16deg)">
+  <img class="fl" src="art/gear-dawnforgedAegis.webp" style="right:2px;top:72px;width:76px">
+  <img class="chest" src="art/chest-open.webp">
+  <div class="fbust"><div class="sframe shadow" style="--rim:#ffb347"><div class="sin tile gear" style="height:100%"><img src="art/gear-dawnforgedAegis.webp"></div></div>
+    <div class="fcap"><span class="tag">FEATURED</span><div class="nm" style="color:#ffc46b;font-size:16px;white-space:nowrap">Dawnforged Aegis</div><div class="rr">Legendary armor</div><div class="bf">+25% squad DEF</div></div></div>
+  <div class="lip">${lip}</div>
+</div>`;
+
+const bodyL=`<div class="hbody"><div class="odds">${odds}</div>
+  <div class="pr"><div><div class="row"><span>EPIC+ PITY</span><em>in 7 pulls</em></div><div class="bar"><i style="width:30%"></i></div></div>
+   <div><div class="row"><span>LEGENDARY PITY</span><em>in 44 pulls</em></div><div class="bar g"><i style="width:27%"></i></div></div></div>
+  <div class="hbtns"><div class="btnw"><div class="btn cyan">Pull x1 · 1 ${core}</div></div><div class="btnw"><div class="btn gold">Pull x10 · 10 ${core}</div></div></div>
+  <div class="meta"><span>Recruited <b>6/11</b> · dupes become ★ stars</span><span>12 pulls</span></div></div>`;
+
+const bodyG=`<div class="hbody"><div class="odds">${odds}</div>
+  <div class="pr"><div><div class="row"><span>EPIC+ PITY</span><em>in 4 pulls</em></div><div class="bar"><i style="width:60%"></i></div></div>
+   <div><div class="row"><span>LEGENDARY PITY</span><em>in 38 pulls</em></div><div class="bar g"><i style="width:37%"></i></div></div></div>
+  <div class="hbtns"><div class="btnw"><div class="btn cyan">Pull x1 · 1 ${core}</div></div><div class="btnw"><div class="btn gold">Pull x10 · 10 ${core}</div></div></div>
+  <div class="meta"><span>Found <b>5/9</b> · dupes stack, level with Shards</span><span>12 pulls</span></div></div>`;
+
+const wrap=(scene,body)=>`<div class="hero shadow"><div class="gframe oct" style="height:100%"><div class="grim"><div class="gin grain">
+ <div class="hart">${scene}</div>${body}
+</div></div></div></div>`;
+
+const peekL=`<div class="peek shadow"><div class="gframe oct" style="height:100%"><div class="grim"><div class="gin">
+  <div class="hart" style="height:100%"><div class="term"><div class="spire"></div><div class="glow"></div><div class="holo"></div><div class="scan"></div></div></div>
+  <div class="vl"><b>BEACON CALL</b></div>
+</div></div></div></div>`;
+const peekG=`<div class="peek shadow"><div class="gframe oct" style="height:100%"><div class="grim"><div class="gin">
+  <div class="hart" style="height:100%"><div class="forge"><div class="tiles"></div><div class="beam"></div><div class="veil"></div><div class="pad" style="top:210px"></div><img class="chest" src="art/chest-open.webp" style="top:130px;width:140px;margin-left:-70px"></div></div>
+  <div class="vl"><b>ARMORY FORGE</b></div>
+</div></div></div></div>`;
+
+const deck=document.getElementById('deck');
+if(V==='leader'){deck.innerHTML=wrap(sceneL,bodyL)+peekG}
+else{deck.innerHTML=wrap(sceneG,bodyG)+peekL;deck.firstElementChild.style.left='56px';deck.lastElementChild.style.left='-282px'}
+const tab=(on,l,s)=>`<div class="t ${on?'on':'off'}"><div class="sframe shadow" style="height:100%;--rim:${on?'#ffb347':'#56606f'}"><div class="sin" style="height:100%;background:none"><div class="in">${l}<small>${s}</small></div></div></div></div>`;
+document.getElementById('sw').innerHTML=tab(V==='leader','LEADER CALL','6/11 recruited')+tab(V==='gear','GEAR FORGE','5/9 found');
+document.getElementById('dots').innerHTML=(V==='leader'?'':'<span>‹ LEADERS</span>')+`<i class="${V==='leader'?'on':''}"></i><i class="${V==='gear'?'on':''}"></i>`+(V==='leader'?'<span>SWIPE FOR GEAR ›</span>':'');
+</script></body></html>
