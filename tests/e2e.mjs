@@ -2798,14 +2798,17 @@ async function runStage20(url, label, takeShots = true) {
       let mag = 0, op = 0; for (let i = 0; i < d.length; i += 4) { if (d[i + 3] > 200) { op++; if (d[i] > 200 && d[i + 2] > 200 && d[i + 1] < 80) mag++; } } return { id, w: img.width, corner: d[3], mag: mag / op, op }; }));
     check('stage 20: new painted art for all 6 creatures (256², transparent background)', art.length === 6 && art.every((a) => a.w === 256 && a.corner === 0 && a.op > 6000), JSON.stringify(art));
     check('stage 20: magenta keyed out (<0.5% magenta pixels)', art.every((a) => a.mag < 0.005), JSON.stringify(art.map((a) => a.mag.toFixed(4))));
-    const cs = await ev(() => { const W = __BD.world(), CW = __BD.dev.CR_W, T = 64; return [...W.crSprites.values()].map((s) => ({ type: s.e.type, w: s.base * s.img.width, CW: CW[s.e.type], oy: s.img.originY, feetDy: s.y0 - ((s.e.y + 0.5) * (W.crSprites && __BD.dev ? 1 : 1)), sh: !!s.shadow && s.shadow.depth < s.img.depth && s.shadow.frame.name === 'shadow', lairA: s.lair.alpha, lairW: s.lair.displayWidth / CW[s.e.type], add: s.img.blendMode })); });
+    const cs = await ev(() => { const W = __BD.world(), CW = __BD.dev.CR_W, T = 64; return [...W.crSprites.values()].map((s) => ({ type: s.e.type, w: s.base * s.img.width, CW: CW[s.e.type], oy: s.img.originY, feetDy: s.y0 - ((s.e.y + 0.5) * (W.crSprites && __BD.dev ? 1 : 1)), sh: !!s.shadow && s.shadow.depth < s.img.depth && s.shadow.frame.name === 'shadow', add: s.img.blendMode })); });
     check('stage 20: creatures drawn at natural scale (Scuttler 90 … Wyrm 160, Behemoth 300)', cs.every((c) => Math.abs(c.w - c.CW) < 0.5), JSON.stringify([...new Set(cs.map((c) => `${c.type}:${c.w}`))]));
     const sizes = await ev(() => { const CW = __BD.dev.CR_W; return { order: CW.scuttler < CW.drone && CW.drone < CW.hound && CW.hound < CW.golem && CW.golem < CW.wyrm && CW.wyrm < CW.behemoth, smallerThanBase: CW.golem < 180 }; });
     check('stage 20: normal creatures are smaller than the smallest base; the Behemoth stays dominant', sizes.order && sizes.smallerThanBase);
-    const gr = await ev(() => { const W = __BD.world(), T = __BD.dev.CR_W && 64; return [...W.crSprites.values()].map((s) => { const cx = s.lair.x, cy = s.lair.y - 4; return { ox: s.img.originX, oy: s.img.originY, dx: s.x0 - cx, dy: s.y0 + (s.e.type === 'drone' ? 16 : 0) - cy, W: s.base * s.img.width }; }); });
+    const gr = await ev(() => { const W = __BD.world(), T = __BD.dev.CR_W && 64; return [...W.crSprites.values()].map((s) => { const cx = s.tx, cy = s.ty; return { ox: s.img.originX, oy: s.img.originY, dx: s.x0 - cx, dy: s.y0 + (s.e.type === 'drone' ? 16 : 0) - cy, W: s.base * s.img.width }; }); });
     check('stage 20: creatures stand on their tile centre (feet origin, no floating lift; Drone hovers 16px)', gr.every((g) => g.ox === 0.5 && g.oy === 0.97 && g.dx === 0 && Math.abs(g.dy - g.W * 0.12) < 1e-6), JSON.stringify(gr[0]));
     check('stage 20: every creature casts a soft contact shadow beneath it', cs.every((c) => c.sh));
-    check('stage 20: lairs are smaller (≈1.1× body) and faded (alpha 0.65)', cs.every((c) => Math.abs(c.lairA - 0.65) < 1e-6 && Math.abs(c.lairW - 1.1) < 0.01), JSON.stringify(cs[0]));
+    const lairs = await ev(() => { const W = __BD.world(), T = 64; const ms = W.lairMarks ?? []; const cr = [...W.crSprites.values()];
+      const near = ms.filter((m) => !m.getData('blocked')).filter((m) => cr.some((s) => Math.hypot(s.tx - m.x, s.ty - m.y) < 2.2 * T)).length;
+      return { n: ms.length, faded: ms.every((m) => Math.abs(m.alpha - 0.65) < 1e-6), near, under: cr.filter((s) => s.lair).length }; });
+    check('stage 20 (preview): lairs are faded landmarks on their own spots; no creature stands on a shown lair', lairs.n >= 20 && lairs.faded && lairs.near === 0 && lairs.under === 0, JSON.stringify(lairs));
     const halo = await ev(() => __BD.world().children.list.filter((o) => o.blendMode === 1 && /^cr-/.test(o.texture?.key ?? '') && o.texture.key !== 'cr-behemoth').length);
     check('stage 20: no additive halo on normal creatures', halo === 0 && cs.every((c) => c.add === 0), String(halo));
 

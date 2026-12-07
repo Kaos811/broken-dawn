@@ -137,6 +137,80 @@ export default class UIScene extends Phaser.Scene {
       this.time.delayedCall(off && off.energy >= 1 ? 5200 : 500, () => this.toast('New: sound, music and a tutorial. Replay the tutorial any time from More → Settings.', 4200));
     }
     this.panelTimer = 0;
+    this.time.delayedCall(240, () => this.openWorldPreview());
+  }
+
+  // ?tab=world opens the map when World is unlocked. ?preview=world also finishes
+  // the tutorial on this boot's save, seeds a small squad, and starts a slow nearby
+  // march so a preview link can show living creatures and a column right away.
+  openWorldPreview() {
+    if (typeof location === 'undefined') return;
+    const q = new URLSearchParams(location.search);
+    const preview = q.get('preview') === 'world';
+    if (!preview && q.get('tab') !== 'world') return;
+    if (preview && !store.state.tutorial.done) store.skipTutorial();
+    if (!this.unlocked('world')) return;
+    if (preview) {
+      const st = store.state;
+      if ((st.troops.sentinel ?? 0) < 10) st.troops.sentinel = 10;
+      if (st.hunt.stamina < 20) st.hunt.stamina = 20;
+      // Preview-only: unlock mid- and high-level tints (Hound / Wyrm included) so gold-and-teal rigs read clearly.
+      if ((st.hunt.bestKill ?? 0) < 16) st.hunt.bestKill = 16;
+      const sq = st.squads.alpha;
+      if (sq && !sq.lines.some((l) => l.type && l.count > 0)) {
+        const n = Math.min(10, store.availableFor('sentinel', 'alpha'));
+        if (n > 0) {
+          const lines = sq.lines.map((l, i) => (i === 0 ? { type: 'sentinel', count: n } : { type: null, count: 0 }));
+          store.saveFormation('alpha', lines);
+        }
+      }
+    }
+    this.onTab('world');
+    if (!preview) return;
+    const tryMarch = (attempt) => {
+      const home = store.basePos();
+      const maxL = store.maxAttackLevel();
+      const dOf = (e) => Math.hypot(e.x - home.x, e.y - home.y);
+      const cre = store.creatures().filter((e) => !e.busy && !CREATURES[e.type]?.rallyOnly && e.level <= maxL);
+      cre.sort((a, b) => dOf(a) - dOf(b));
+      const mid = cre.filter((e) => dOf(e) >= 5 && dOf(e) <= 12);
+      // Prefer a nearby cluster of unlocked, mixed types so several rigs are on screen.
+      const unlocked = store.creatures().filter((e) => !e.busy && e.level <= maxL);
+      unlocked.sort((a, b) => dOf(a) - dOf(b));
+      const near = unlocked.filter((e) => dOf(e) >= 3 && dOf(e) <= 16);
+      const pool = near.length >= 3 ? near : unlocked.slice(0, 10);
+      let best = pool[0], bestScore = -1;
+      for (const a of pool) {
+        const around = pool.filter((b) => Math.hypot(b.x - a.x, b.y - a.y) <= 9);
+        const types = new Set(around.map((b) => b.type));
+        const score = types.size * 8 + around.length + (types.has('hound') ? 20 : 0) + (types.has('wyrm') ? 20 : 0) - dOf(a) * 0.15;
+        if (score > bestScore) { bestScore = score; best = a; }
+      }
+      const scuttlers = store.creatures().filter((e) => e.type === 'scuttler' && !e.busy);
+      scuttlers.sort((a, b) => dOf(a) - dOf(b));
+      const focus = best ?? scuttlers.find((e) => dOf(e) >= 4 && dOf(e) <= 12) ?? scuttlers[0];
+      // March something off the focus cluster so the walking rigs stay in frame.
+      const tgt = mid.find((e) => e.id !== focus?.id && Math.hypot(e.x - (focus?.x ?? 0), e.y - (focus?.y ?? 0)) > 6)
+        ?? mid.find((e) => e.id !== focus?.id) ?? cre.find((e) => e.id !== focus?.id);
+      const ws = this.scene.get('World');
+      if (!(focus || tgt) || !ws) {
+        if (attempt < 10) this.time.delayedCall(300, () => tryMarch(attempt + 1));
+        return;
+      }
+      const look = focus ?? tgt;
+      const aim = () => ws.focusTile(look.x, look.y, 0.68, 150);
+      aim();
+      this.time.delayedCall(700, aim);
+      if (!tgt) return;
+      const r = store.attack('alpha', tgt.id);
+      if (r.ok && r.march) {
+        r.march.travel = Math.max(r.march.travel, 14);
+        r.march.back = Math.max(r.march.back, 14);
+      } else if (attempt < 10) {
+        this.time.delayedCall(300, () => tryMarch(attempt + 1));
+      } else if (r.reason) this.toast(r.reason, 2000);
+    };
+    this.time.delayedCall(500, () => tryMarch(0));
   }
 
   openMissions() { return openMissions(this); }

@@ -7,6 +7,7 @@ import { LOCAL_OWNER, BASE_ID, CENTER, dist } from '../world/worldState.js';
 import { attachLeadIcon } from '../ui/widgets.js';
 import { FONT, TITLE_FONT } from '../ui/fonts.js';
 import { LevelTag, BasePlate } from '../ui/levelTag.js';
+import { hasCreatureRig, buildCreatureRig, tickCreatureRig, hideCreatureRig, destroyCreatureRig, RIG_CAP, RIG_MIN_ZOOM } from '../world/creatureRig.js';
 
 const T = WORLD.tile;
 const SIZE = WORLD.size * T;
@@ -24,7 +25,7 @@ const TIER_W = [180, 205, 230, 250, 275]; // on-map width in px (world units)
 const LAIR_OF = { wyrm: 'lair-burrow', drone: 'lair-roost', scuttler: 'lair-nest', golem: 'lair-tower', hound: 'lair-crater' };
 const LAIR_W = { 'lair-burrow': 190, 'lair-roost': 150, 'lair-nest': 140, 'lair-tower': 130, 'lair-crater': 120 };
 // stage 20: on-map body widths (world px) and singular names for the Ants-style tags
-export const CR_W = { scuttler: 90, drone: 100, hound: 115, golem: 130, wyrm: 160, behemoth: 300 };
+export const CR_W = { scuttler: 90, drone: 100, hound: 115, golem: 130, wyrm: 160, behemoth: 190 };
 const CR_NAME = { scuttler: 'Husk Scuttler', drone: 'Rift Drone', hound: 'Void Hound', golem: 'Shard Golem', wyrm: 'Dusk Wyrm', behemoth: 'Behemoth' };
 // Idle motion: per-creature randomized breathing (+ type extras), evaluated per frame for on-screen creatures only.
 const TAU = Math.PI * 2;
@@ -42,12 +43,89 @@ export function idlePose(I, t, dt) {
     const h = Math.sin(TAU * t / I.bob + I.ph); dy = -3.5 * h; sh = 1 - 0.1 * h;          // hover bob; shadow pulses opposite
     sx *= 1 + 0.012 * Math.sin(TAU * t / I.flut);                                        // tiny wing flutter
   } else if (I.type === 'hound' || I.type === 'scuttler') {
-    if (t > I.next) { I.next = t + 3 + Math.random() * 5; I.tdx = (Math.random() * 2 - 1) * 3; I.tda = (Math.random() * 2 - 1) * 0.03; }
-    const k = Math.min(1, dt * 3); I.dx += (I.tdx - I.dx) * k; I.da += (I.tda - I.da) * k; dx = I.dx; ang = I.da; // weight shift / small turn
+    const w = Math.sin(TAU * t / (I.per * 1.7) + I.ph * 1.3); dx = 2.6 * w; ang = 0.026 * Math.sin(TAU * t / (I.per * 2.3) + I.ph); // eased sine weight shift / small turn
   } else if (I.type === 'wyrm') {
     const w = Math.sin(TAU * t / I.sway + I.ph); ang = 0.025 * w; dx = 2 * w;              // slow coil sway
   }
   return { sx, sy, dx, dy, ang, sh };
+}
+
+// Visual roam around the lair (stage 21 preview). Logical tile, saves, and spacing stay put.
+// Ground walkers wander a short ring; drones drift; the Behemoth paces a tight arc.
+const ROAM_R = { scuttler: 50, hound: 48, golem: 38, wyrm: 46, drone: 26, behemoth: 24 };
+const ROAM_SPD = { scuttler: 26, hound: 30, golem: 14, wyrm: 18, drone: 16, behemoth: 11 };
+function hash32(s) { let h = 2166136261; const t = String(s); for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return h >>> 0; }
+function easeSmooth(u) { const x = u < 0 ? 0 : u > 1 ? 1 : u; return x * x * (3 - 2 * x); }
+export function newRoam(type, id) {
+  const rng = mulberry32(hash32(id) ^ 0x9e3779b9);
+  // Option A: stationary on its own spot. Face is fixed per creature (paintings face left at +1).
+  const face = (hash32(id) & 1) ? 1 : -1;
+  return { type, rng, x: 0, y: 0, ax: 0, ay: 0, bx: 0, by: 0, u: 1, dur: 0.4, wait: 0.3 + rng() * 1.2, walking: false, face, arc: rng() * TAU, stay: true };
+}
+function pickRoamTarget(R, type) {
+  const rad = (ROAM_R[type] ?? 40) * (0.35 + R.rng() * 0.65);
+  if (type === 'behemoth') {
+    R.arc += (R.rng() * 0.9 + 0.5) * (R.rng() < 0.5 ? -1 : 1);
+    return { x: Math.cos(R.arc) * rad, y: Math.sin(R.arc) * rad * 0.55 };
+  }
+  const a = R.rng() * TAU;
+  const squish = type === 'drone' ? 0.7 : 0.85;
+  return { x: Math.cos(a) * rad, y: Math.sin(a) * rad * squish };
+}
+function tickRoam(R, dt, faceHint) {
+  if (faceHint) {
+    // A march is coming: ease back toward the lair and face the squad. Stay in the ring.
+    R.walking = false;
+    R.wait = 0.4;
+    R.u = 1;
+    R.x += (0 - R.x) * Math.min(1, dt * 1.6);
+    R.y += (0 - R.y) * Math.min(1, dt * 1.6);
+    if (Math.abs(faceHint) > 0.2) R.face = faceHint < 0 ? -1 : 1;
+    return R;
+  }
+  if (R.wait > 0) { R.wait -= dt; R.walking = false; return R; }
+  if (R.u >= 1) {
+    const dest = pickRoamTarget(R, R.type);
+    R.ax = R.x; R.ay = R.y; R.bx = dest.x; R.by = dest.y;
+    const dist = Math.hypot(R.bx - R.ax, R.by - R.ay);
+    const spd = ROAM_SPD[R.type] ?? 20;
+    R.dur = Math.max(1.1, Math.min(3.4, dist / spd));
+    R.u = 0;
+    R.walking = dist > 6;
+    if (R.walking && Math.abs(R.bx - R.ax) > 5) R.face = R.bx < R.ax ? -1 : 1;
+  }
+  R.u = Math.min(1, R.u + dt / R.dur);
+  const e = easeSmooth(R.u);
+  R.x = R.ax + (R.bx - R.ax) * e;
+  R.y = R.ay + (R.by - R.ay) * e;
+  if (R.u >= 1) {
+    R.walking = false;
+    R.wait = (R.type === 'golem' || R.type === 'behemoth' ? 1.4 : 0.7) + R.rng() * (R.type === 'drone' ? 1.2 : 2.2);
+  }
+  return R;
+}
+
+const MARCH_SLOTS = {
+  3: [[0, 13], [-11, -3], [11, -3]],
+  4: [[0, 16], [-11, 3], [11, 3], [0, -12]],
+  5: [[0, 18], [-12, 5], [12, 5], [-10, -11], [10, -11]],
+};
+const TROOP_TEX = { sentinel: 'troop-sentinel', bearer: 'troop-bearer', voyager: 'troop-voyager' };
+function marchTypes(m) {
+  const lines = m.army?.lines ?? store.state.squads[m.squadId]?.lines ?? [];
+  const types = [];
+  for (const l of lines) {
+    if (!l?.type || !TROOP_TEX[l.type]) continue;
+    const n = Math.max(1, Math.min(3, Math.round((l.count || l.full || 1) / 4) || 1));
+    for (let i = 0; i < n; i++) types.push(l.type);
+  }
+  while (types.length < 3) types.push(types[0] || 'sentinel');
+  return types.slice(0, 5);
+}
+function destroyMarchSprite(s) {
+  s.figs?.forEach((f) => { if (f.active) f.destroy(); });
+  if (s.img?.active) s.img.destroy();
+  if (s.label?.active) s.label.destroy();
 }
 export default class WorldScene extends Phaser.Scene {
   constructor() { super('World'); }
@@ -171,7 +249,7 @@ export default class WorldScene extends Phaser.Scene {
       if (Math.hypot(x - c.x, y - c.y) < (WORLD.citadelRadius + 2) * T || !clear(x, y, 50)) continue;
       if (k < 0.32) this.prop(x, y, `crystal-${1 + Math.floor(rnd() * 4)}`, { w: 70 + rnd() * 50, depth: 2 + y / SIZE, flip: rnd() > 0.5 });
       else if (k < 0.62) this.prop(x, y, `ruin-${1 + Math.floor(rnd() * 3)}`, { w: 110 + rnd() * 90, depth: 0.8, alpha: 0.9, flip: rnd() > 0.5 });
-      else if (k < 0.7) this.prop(x, y, 'lair-tower', { w: 110 + rnd() * 40, depth: 2 + y / SIZE, flip: rnd() > 0.5 });
+      // (preview: scattered lair-tower decor removed; lairs are seeded landmarks in syncLairs, kept clear of creatures)
     }
     // Rift Citadel + pale-teal contested dome (LOCKED)
     const cw = WORLD.citadelRadius * 2 * T;
@@ -250,8 +328,42 @@ export default class WorldScene extends Phaser.Scene {
     this.cullKey = key;
     const m = 300, x0 = v.x - m, y0 = v.y - m, x1 = v.right + m, y1 = v.bottom + m;
     let shown = 0;
-    for (const im of this.props) { const vis = im.x > x0 && im.x < x1 && im.y > y0 && im.y < y1; im.setVisible(vis); if (vis) shown++; }
+    for (const im of this.props) { const vis = im.x > x0 && im.x < x1 && im.y > y0 && im.y < y1 && !im.getData('blocked'); im.setVisible(vis); if (vis) shown++; }
     this.propsShown = shown;
+  }
+
+  // Preview (world-idle): lairs are landmarks on their own seeded spots, not under creatures. Stable per save
+  // (world seed). A lair hides while any creature / node / base / the Citadel is within spacing of it, so a
+  // creature never stands on a lair even after respawns. Purely visual: hunts, travel and saves ignore lairs.
+  syncLairs() {
+    const seed = store.world.snapshot().seed >>> 0;
+    if (this.lairSeed !== seed) {
+      for (const im of this.lairMarks ?? []) { im.destroy(); this.props = this.props.filter((p) => p !== im); }
+      this.lairMarks = [];
+      this.lairSeed = seed;
+      const rnd = mulberry32(seed ^ 0x1a1e5);
+      const frames = Object.values(LAIR_OF), spots = [];
+      for (let tries = 0; tries < 900 && spots.length < 34; tries++) {
+        const x = 3 + rnd() * (WORLD.size - 6), y = 3 + rnd() * (WORLD.size - 6);
+        if (Math.hypot(x - CENTER.x, y - CENTER.y) < WORLD.citadelRadius + 3) continue;
+        if (spots.some((q) => Math.hypot(q.x - x, q.y - y) < 7)) continue;
+        spots.push({ x, y });
+        const f = frames[Math.floor(rnd() * frames.length)];
+        const w = tileToWorld(x, y);
+        const im = this.prop(w.x, w.y, f, { w: (LAIR_W[f] ?? 140) * (0.8 + rnd() * 0.25), depth: 0.9, alpha: 0.65, flip: rnd() > 0.5 });
+        im.setOrigin(0.5, 0.6).setData('lair', true).setData('tile', { x, y });
+        this.lairMarks.push(im);
+      }
+      this.cullKey = null;
+    }
+    const ents = store.world.entities();
+    let changed = false;
+    for (const im of this.lairMarks) {
+      const p = im.getData('tile');
+      const blocked = ents.some((e) => { const d = Math.hypot(e.x - p.x, e.y - p.y); return e.kind === 'citadel' ? d < WORLD.citadelRadius + 3 : e.kind === 'base' ? d < WORLD.baseClear + 0.5 : d < WORLD.minSpacing + 0.3; });
+      if (blocked !== !!im.getData('blocked')) { im.setData('blocked', blocked); if (blocked) im.setVisible(false); changed = true; }
+    }
+    if (changed) this.cull(true);
   }
 
   // ------------------------------------------------------------ sync ---
@@ -264,11 +376,9 @@ export default class WorldScene extends Phaser.Scene {
       let s = this.crSprites.get(e.id);
       const p = tileToWorld(e.x, e.y);
       if (!s) {
-        // stage 20: natural scale, feet on the tile centre, soft contact shadow, smaller faded lair, idle motion
+        // stage 20: natural scale, feet on the tile centre, soft contact shadow, idle motion. Preview: no lair under
+        // the creature (lairs are separate landmarks, see syncLairs); the level tag and pick ride on the creature.
         const boss = !!CREATURES[e.type].rallyOnly, W = CR_W[e.type] ?? 110, hover = e.type === 'drone' ? 16 : 0;
-        const lf = LAIR_OF[e.type] ?? 'lair-crater';
-        const lair = this.add.image(p.x, p.y + 4, 'wmap', lf).setOrigin(0.5, 0.6).setDepth(0.9).setAlpha(0.8);
-        lair.setScale(W * 1.1 / lair.width).setAlpha(0.65);
         const fy = p.y + W * 0.12;
         const shadow = this.add.image(p.x + W * 0.04, fy, 'wmap', 'shadow').setDepth(9.99 + p.y / SIZE).setAlpha(0.5);
         const img = this.add.image(p.x, fy - hover, `cr-${e.type}`).setOrigin(0.5, 0.97).setDepth(10 + p.y / SIZE);
@@ -278,9 +388,14 @@ export default class WorldScene extends Phaser.Scene {
         if (boss) img.setData('boss', true);
         let shimmer = null;
         if (boss) shimmer = this.add.image(img.x, img.y, `cr-${e.type}`).setOrigin(0.5, 0.97).setScale(base).setBlendMode('ADD').setTint(0x2fe0c8).setAlpha(0).setDepth(img.depth + 0.0001);
-        const badge = this.levelTag(p.x, fy + 16, { depth: 11, min: 0.33 });
+        // Pin the tag just south of the creature's feet with a hash-based side offset so close neighbours start apart.
+        // separateCreatureTags() then nudges leftover overlaps; fade later if a body passes over it.
+        const side = (hash32(e.id) & 1) ? 1 : -1;
+        const tagX = p.x + side * Math.min(52, 16 + W * 0.14);
+        const tagY = fy + 14 + Math.min(36, W * 0.1);
+        const badge = this.levelTag(tagX, tagY, { depth: 11, min: 0.33 });
         const lock = this.add.text(p.x + 30, p.y - 54, '', { fontSize: '1px' }).setVisible(false); // kept for old hooks; the lock is drawn in the tag
-        s = { img, badge, lock, lair, shadow, shimmer, e, base, x0: img.x, y0: img.y, sx0: shadow.scaleX, sy0: shadow.scaleY, idle: newIdle(e.type) };
+        s = { img, badge, lock, shadow, tx: p.x, ty: p.y, shimmer, e, base, x0: img.x, y0: img.y, sx0: shadow.scaleX, sy0: shadow.scaleY, shx0: shadow.x, shy0: shadow.y, badgeX: tagX, badgeY: tagY, idle: newIdle(e.type), roam: newRoam(e.type, e.id), rig: hasCreatureRig(e.type) ? buildCreatureRig(this, e.type, hash32(e.id)) : null };
         this.crSprites.set(e.id, s);
         if (!force) { img.setAlpha(0); this.tweens.add({ targets: img, alpha: 1, duration: 500 }); }
       }
@@ -293,7 +408,8 @@ export default class WorldScene extends Phaser.Scene {
       s.img.setTint(locked ? 0x9a9a9a : 0xffffff);
     }
     this.syncNodes(force);
-    for (const [id, s] of this.crSprites) if (!live.has(id)) { s.img.destroy(); s.badge.destroy(); s.lock.destroy(); s.lair.destroy(); s.shadow.destroy(); s.shimmer?.destroy(); this.crSprites.delete(id); if (this.selected === id) this.select(null); }
+    this.syncLairs();
+    for (const [id, s] of this.crSprites) if (!live.has(id)) { destroyCreatureRig(s.rig); s.img.destroy(); s.badge.destroy(); s.lock.destroy(); s.shadow.destroy(); s.shimmer?.destroy(); this.crSprites.delete(id); if (this.selected === id) this.select(null); }
   }
 
   // Stage 16: Alloy nodes: full crystal, drained stump, or the gathering camp while a squad mines it.
@@ -368,35 +484,70 @@ export default class WorldScene extends Phaser.Scene {
         continue;
       }
       const rl = !!m.meta?.rally;
-      if (rl) g.lineStyle(22, 0x2fe0c8, 0.22).lineBetween(a.x, a.y, b.x, b.y).lineStyle(10, 0x2fe0c8, 0.5).lineBetween(a.x, a.y, b.x, b.y); // stage 19: thick rally line
-      g.lineStyle(8, col, 0.12).lineBetween(a.x, a.y, b.x, b.y);
-      // dashed path
-      const len = Math.hypot(b.x - a.x, b.y - a.y), n = Math.max(1, Math.floor(len / 28)), off = (this.time.now / 40) % 28;
-      g.lineStyle(3, col, 0.8);
-      for (let i = 0; i < n; i++) {
-        const t0 = (i * 28 + off) / len, t1 = Math.min(1, (i * 28 + off + 14) / len);
-        if (t0 > 1) break;
-        g.lineBetween(a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0, a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1);
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const fx = dx / len, fy = dy / len, rx = -fy, ry = fx;
+      if (rl) g.lineStyle(22, 0x2fe0c8, 0.18).lineBetween(a.x, a.y, b.x, b.y).lineStyle(10, 0x2fe0c8, 0.4).lineBetween(a.x, a.y, b.x, b.y);
+      g.lineStyle(7, col, 0.07).lineBetween(a.x, a.y, b.x, b.y);
+      // soft dust / light trail behind the column (already-travelled path)
+      const trail = Math.min(k, 150 / len);
+      for (let i = 0; i < 12; i++) {
+        const t = k - (i / 11) * trail;
+        if (t <= 0) break;
+        const px = a.x + dx * t, py = a.y + dy * t, fade = 1 - i / 12;
+        const z = Math.max(0.35, this.zl || 1);
+        g.fillStyle(col, 0.22 * fade);
+        g.fillEllipse(px, py, (14 * fade + 5) / z, (7 * fade + 2.5) / z);
       }
       let s = this.marchSprites.get(m.id);
-      if (!s) {
-        s = { img: this.add.image(x, y, 'world-squad').setDepth(20), label: this.plaque(x, y - 46, '', { size: 22, color: '#3ff0ff', depth: 21, oy: 1 }) };
+      const types = marchTypes(m);
+      const n = rl ? 5 : types.length;
+      if (!s || s.n !== n) {
+        if (s) destroyMarchSprite(s);
+        const body = this.add.container(x, y).setDepth(20);
+        const figs = [];
+        const slots = MARCH_SLOTS[n] ?? MARCH_SLOTS[4];
+        for (let i = 0; i < n; i++) {
+          const tex = TROOP_TEX[types[i] ?? types[0] ?? 'sentinel'] ?? 'troop-sentinel';
+          const fig = this.add.image(0, 0, tex).setOrigin(0.5, 0.92);
+          const z0 = Math.max(0.35, this.zl || 1);
+          const h = (rl ? 42 : 36) / z0;
+          fig.setScale(h / fig.height);
+          body.add(fig);
+          figs.push(fig);
+        }
+        s = { img: body, figs, slots, n, label: this.plaque(x, y - 46, '', { size: 22, color: '#3ff0ff', depth: 21, oy: 1 }) };
         this.marchSprites.set(m.id, s);
       }
       const left = m.phase === 'out' ? m.travel - m.t : m.back - m.t;
       if (s.label.hiddenByGame) { s.label.hiddenByGame = false; this.fitLabel({ t: s.label, min: 0 }); s.img.setVisible(true); }
-      s.img.setPosition(x, y).setTint(m.phase === 'out' ? 0xffffff : 0xffd27f);
-      if (rl) s.img.setScale(1.5);
-      s.label.setPosition(x, y - 30).setText(`${rl ? 'Rally' : SQUADS[m.squadId].name} ${m.phase === 'out' ? '→' : '↩'} ${Math.ceil(Math.max(0, left))}s`).setColor(m.phase === 'out' ? '#3ff0ff' : PALETTE.textGold);
+      s.img.setPosition(x, y).setDepth(20 + y / SIZE);
+      const heading = m.phase === 'back' ? -1 : 1;
+      const hx = fx * heading, hy = fy * heading;
+      const flip = hx < -0.08;
+      const tint = m.phase === 'out' ? 0xffffff : 0xffd27f;
+      const tnow = this.time.now / 1000;
+      const z = Math.max(0.35, this.zl || 1);
+      const spread = 1 / z;
+      const figH = (rl ? 42 : 36) / z;
+      for (let i = 0; i < s.figs.length; i++) {
+        const fig = s.figs[i], slot = s.slots[i] ?? [0, 0];
+        const bob = Math.sin(tnow * 7 + i * 1.3) * 1.2 * spread;
+        fig.setPosition((hx * slot[1] + (-hy) * slot[0]) * spread, (hy * slot[1] + hx * slot[0]) * spread + bob);
+        fig.setScale(figH / fig.height).setFlipX(flip).setTint(tint);
+      }
+      s.label.setPosition(x, y - 58 / z).setText(`${rl ? 'Rally' : SQUADS[m.squadId].name} ${m.phase === 'out' ? '→' : '↩'} ${Math.ceil(Math.max(0, left))}s`).setColor(m.phase === 'out' ? '#3ff0ff' : PALETTE.textGold);
     }
-    for (const [id, s] of this.marchSprites) if (!live.has(id)) { s.img.destroy(); s.label.destroy(); this.marchSprites.delete(id); }
+    for (const [id, s] of this.marchSprites) if (!live.has(id)) { destroyMarchSprite(s); this.marchSprites.delete(id); }
   }
 
   drawSelection() {
     const g = this.selG; g.clear();
     const e = this.selected && (this.crSprites.get(this.selected)?.e ?? store.world.get(this.selected));
     if (!e) return;
-    const p = tileToWorld(e.x, e.y), r = (e.kind === 'citadel' ? WORLD.citadelRadius * T : e.kind === 'base' ? 100 : 52) + Math.sin(this.time.now / 180) * 4;
+    const spr = this.crSprites.get(this.selected);
+    const p = spr ? { x: spr.img.x, y: spr.img.y } : tileToWorld(e.x, e.y);
+    const r = (e.kind === 'citadel' ? WORLD.citadelRadius * T : e.kind === 'base' ? 100 : 52) + Math.sin(this.time.now / 180) * 4;
     g.lineStyle(4, PALETTE.gold, 0.95).strokeCircle(p.x, p.y, r);
     g.lineStyle(10, PALETTE.gold, 0.15).strokeCircle(p.x, p.y, r);
   }
@@ -479,9 +630,9 @@ export default class WorldScene extends Phaser.Scene {
   pick(wx, wy) {
     let best = null, bd = 60;
     for (const s of this.crSprites.values()) {
-      const p = tileToWorld(s.e.x, s.e.y);
-      const d = Math.hypot(wx - p.x, wy - (p.y - 8));
-      if (d < bd) { bd = d; best = s.e.id; }
+      const rad = Math.max(64, (CR_W[s.e.type] ?? 110) * 0.42);
+      const d = Math.hypot(wx - s.img.x, wy - (s.img.y - 8));
+      if (d < rad && d < bd) { bd = d; best = s.e.id; }
     }
     if (best) return best;
     bd = 58;
@@ -547,21 +698,146 @@ export default class WorldScene extends Phaser.Scene {
     this.gesture = null;
   }
 
-  // stage 20: idle motion for on-screen creatures only (math per frame, no tweens to manage or leak)
+  // stage 20/21: idle + visual roam for on-screen creatures only (math per frame, no tweens to manage or leak)
+  marchDirToward(s) {
+    if (!s.e?.busy) return 0;
+    const m = store.world.marches().find((x) => x.id === s.e.busy);
+    if (!m || m.phase === 'gather' || m.phase === 'rally') return 0;
+    const a = tileToWorld(m.from.x, m.from.y), b = tileToWorld(m.to.x, m.to.y);
+    const k = m.phase === 'out' ? Math.min(1, m.t / m.travel) : Math.max(0, 1 - m.t / m.back);
+    const mx = a.x + (b.x - a.x) * k;
+    return Math.sign(mx - s.img.x) || 0;
+  }
   animateIdle() {
     const t = this.time.now / 1000, dt = Math.min(0.1, (this.game.loop.delta || 16) / 1000);
     this.idleAnimated = 0;
-    if (this.reducedMotion) return;
     const v = this.cameras.main.worldView, m = 200;
+    if (this.reducedMotion) {
+      for (const s of this.crSprites.values()) {
+        const vis = s.x0 > v.x - m && s.x0 < v.right + m && s.y0 > v.y - m && s.y0 < v.bottom + m;
+        s.img.setVisible(vis); s.shadow.setVisible(vis); s.shimmer?.setVisible(vis);
+        hideCreatureRig(s.rig);
+        if (!vis) continue;
+        if (!s.roam) s.roam = newRoam(s.e.type, s.e.id);
+        s.img.setAlpha(1).setScale(s.base, s.base).setPosition(s.x0, s.y0).setRotation(0).setFlipX(s.roam.face < 0);
+        s.shadow.setPosition(s.shx0 ?? s.x0, s.shy0 ?? s.y0).setScale(s.sx0, s.sy0).setAlpha(0.5);
+        if (s.shimmer) s.shimmer.setScale(s.base, s.base).setPosition(s.x0, s.y0).setFlipX(s.roam.face < 0).setVisible(true);
+        if (s.badge?.active) s.badge.setAlpha(1).setPosition(s.badgeX ?? s.badge.x, s.badgeY ?? s.badge.y);
+      }
+      return;
+    }
+    // Pick the nearest on-screen riggable creatures to fully tick (LOD + cap).
+    const useRig = this.zl >= RIG_MIN_ZOOM;
+    const candidates = [];
+    for (const s of this.crSprites.values()) {
+      if (!s.rig || !useRig) continue;
+      const vis = s.x0 > v.x - m && s.x0 < v.right + m && s.y0 > v.y - m && s.y0 < v.bottom + m;
+      if (vis) candidates.push(s);
+    }
+    if (candidates.length > RIG_CAP) {
+      const cx = (v.x + v.right) / 2, cy = (v.y + v.bottom) / 2;
+      candidates.sort((a, b) => (a.x0 - cx) ** 2 + (a.y0 - cy) ** 2 - ((b.x0 - cx) ** 2 + (b.y0 - cy) ** 2));
+      candidates.length = RIG_CAP;
+    }
+    const rigSet = new Set(candidates);
     for (const s of this.crSprites.values()) {
       const vis = s.x0 > v.x - m && s.x0 < v.right + m && s.y0 > v.y - m && s.y0 < v.bottom + m;
       s.img.setVisible(vis); s.shadow.setVisible(vis); s.shimmer?.setVisible(vis);
-      if (!vis) continue;
+      if (!vis) { hideCreatureRig(s.rig); continue; }
       this.idleAnimated++;
+      if (!s.roam) s.roam = newRoam(s.e.type, s.e.id);
+      // Option A: no wandering, no turning. Idle motion only, on the creature's own spot, fixed facing.
+      s.roam.x = 0; s.roam.y = 0; s.roam.walking = false;
       const q = idlePose(s.idle, t, dt);
-      s.img.setScale(s.base * q.sx, s.base * q.sy).setPosition(s.x0 + q.dx, s.y0 + q.dy).setRotation(q.ang);
+      const x = s.x0 + q.dx;
+      const y = s.y0 + q.dy;
+      const locked = s.img.tintTopLeft !== 0xffffff && s.img.tintTopLeft !== 16777215;
+      const tint = locked ? 0x9a9a9a : 0xffffff;
+      const flip = s.roam.face < 0;
+      if (s.rig && rigSet.has(s)) {
+        const wantTh = s.roam.face < 0 ? 0 : Math.PI;
+        tickCreatureRig(s.rig, { x: s.x0, y: s.y0, vx: 0, vy: 0, walking: false, dt, wantTh, tint, depth: 10 + s.y0 / SIZE, fixedFace: s.roam.face });
+        // Keep the billboard in the breathe test and pick() box, but hide it under the rig.
+        s.img.setAlpha(0).setScale(s.base * q.sx, s.base * q.sy).setPosition(x, y).setRotation(0).setFlipX(flip);
+        s.img.setDepth(10 + y / SIZE);
+      } else {
+        hideCreatureRig(s.rig);
+        s.img.setAlpha(1).setScale(s.base * q.sx, s.base * q.sy).setPosition(x, y).setRotation(q.ang).setFlipX(flip);
+        s.img.setDepth(10 + y / SIZE);
+      }
+      s.shadow.setPosition(s.shx0 ?? s.x0, (s.shy0 ?? s.y0) + q.dy).setDepth(9.99 + y / SIZE);
       s.shadow.setScale(s.sx0 * q.sh * (1 + (q.sx - 1)), s.sy0 * q.sh).setAlpha(0.5 * (0.85 + 0.15 * q.sh));
-      if (s.shimmer) s.shimmer.setScale(s.img.scaleX, s.img.scaleY).setPosition(s.img.x, s.img.y).setAlpha(0.07 + 0.07 * Math.sin(TAU * t / 2.7 + s.idle.ph));
+      if (s.shimmer) {
+        const rigged = !!(s.rig && rigSet.has(s));
+        s.shimmer.setScale(s.img.scaleX, s.img.scaleY).setPosition(s.img.x, s.img.y).setFlipX(s.roam.face < 0)
+          .setAlpha(0.07 + 0.07 * Math.sin(TAU * t / 2.7 + s.idle.ph)).setDepth(s.img.depth + 0.0001)
+          .setVisible(!rigged);
+      }
+      // Keep the level tag at the creature's feet; fade it if a neighbouring body overlaps it.
+      if (s.badge?.active) {
+        s.badge.setPosition(s.badgeX ?? s.badge.x, s.badgeY ?? s.badge.y);
+        const reach = (CR_W[s.e.type] ?? 110) * 0.45;
+        const d = Math.hypot(x - s.badge.x, y - s.badge.y);
+        const fade = d >= reach ? 1 : Math.max(0.28, (d - reach * 0.4) / (reach * 0.6));
+        s.badge.setAlpha(fade);
+      }
+    }
+  }
+
+
+  // Keep close-together lair tags from sitting on top of each other (zoom-fitted labels
+  // are large in world space). Only creature badges; node / base plates stay put.
+  // Still fades a tag when any roaming body crosses it.
+  separateCreatureTags() {
+    const v = this.cameras.main.worldView, m = 220;
+    const tags = [];
+    for (const s of this.crSprites.values()) {
+      if (!s.badge?.active || !s.badge.visible) continue;
+      const hx = s.badgeX ?? s.badge.x, hy = s.badgeY ?? s.badge.y;
+      if (hx < v.x - m || hx > v.right + m || hy < v.y - m || hy > v.bottom + m) continue;
+      tags.push({ s, x: hx, y: hy, w: s.badge.displayWidth || 80, h: s.badge.displayHeight || 28 });
+    }
+    const pad = 8;
+    for (let iter = 0; iter < 6; iter++) {
+      for (let i = 0; i < tags.length; i++) {
+        for (let j = i + 1; j < tags.length; j++) {
+          const a = tags[i], b = tags[j];
+          const dx = b.x - a.x, dy = b.y - a.y;
+          const ox = (a.w + b.w) * 0.5 + pad - Math.abs(dx);
+          const oy = (a.h + b.h) * 0.5 + pad - Math.abs(dy);
+          if (ox <= 0 || oy <= 0) continue;
+          if (ox < oy) {
+            const dir = dx === 0 ? 1 : Math.sign(dx);
+            const push = ox * 0.55;
+            a.x -= dir * push * 0.5; b.x += dir * push * 0.5;
+          } else {
+            const dir = dy === 0 ? 1 : Math.sign(dy);
+            const push = oy * 0.55;
+            a.y -= dir * push * 0.5; b.y += dir * push * 0.5;
+          }
+        }
+      }
+    }
+    const maxD = 110;
+    for (const t of tags) {
+      const hx = t.s.badgeX ?? t.x, hy = t.s.badgeY ?? t.y;
+      const ddx = t.x - hx, ddy = t.y - hy, d = Math.hypot(ddx, ddy);
+      if (d > maxD) { t.x = hx + ddx * maxD / d; t.y = hy + ddy * maxD / d; }
+      t.s.badge.setPosition(t.x, t.y);
+    }
+    const bodies = [];
+    for (const s of this.crSprites.values()) {
+      const vis = s.img.x > v.x - m && s.img.x < v.right + m && s.img.y > v.y - m && s.img.y < v.bottom + m;
+      if (vis) bodies.push(s);
+    }
+    for (const t of tags) {
+      let fade = 1;
+      for (const s of bodies) {
+        const reach = (CR_W[s.e.type] ?? 110) * 0.45;
+        const d = Math.hypot(s.img.x - t.s.badge.x, s.img.y - t.s.badge.y);
+        if (d < reach) fade = Math.min(fade, Math.max(0.28, (d - reach * 0.4) / (reach * 0.6)));
+      }
+      t.s.badge.setAlpha(fade);
     }
   }
 
@@ -570,6 +846,7 @@ export default class WorldScene extends Phaser.Scene {
     this.animateIdle();
     this.fitLabels();
     this.stackLabels();
+    this.separateCreatureTags();
     if (!this.lastSync || this.time.now - this.lastSync > 250) { this.lastSync = this.time.now; this.syncAll(); }
     this.drawMarches();
     this.drawSelection();
