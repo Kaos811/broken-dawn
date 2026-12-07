@@ -1,0 +1,107 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=390"><link rel="stylesheet" href="common.css">
+<style>
+.hdr{position:absolute;left:0;top:0;width:390px;height:96px;z-index:21;object-fit:cover;object-position:top}
+.scene{position:absolute;left:0;right:0;top:96px;bottom:0;overflow:hidden}
+/* wall */
+.wall{position:absolute;left:0;right:0;top:0;height:330px;background:
+  repeating-linear-gradient(90deg,rgba(255,255,255,.035) 0 2px,transparent 2px 78px),
+  linear-gradient(#10161e,#0a0e13 70%,#080a0e);}
+.wall::before{content:'';position:absolute;inset:0;background:url(art/ground.webp) 0 0/180px;opacity:.12;mix-blend-mode:luminosity}
+.wall::after{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 38%,rgba(40,200,200,.16),transparent 62%)}
+.rail{position:absolute;left:0;right:0;top:322px;height:14px;z-index:6;background:linear-gradient(#ffe2a6,#d9922e 40%,#6b4a16);box-shadow:0 4px 8px rgba(0,0,0,.7)}
+.rail i{position:absolute;top:2px;width:9px;height:9px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe2a6 0 28%,#2e1e06 32%);box-shadow:0 0 0 1px #000}
+.railtag{position:absolute;top:312px;left:50%;transform:translateX(-50%);z-index:7;display:flex;align-items:center;gap:6px;padding:2px 14px;font:700 10px 'Source Sans 3';letter-spacing:2px;color:#2a1703;background:linear-gradient(#ffe2a6,#d9922e);clip-path:polygon(8px 0,calc(100% - 8px) 0,100% 100%,0 100%);height:20px;line-height:20px}
+/* holo screen */
+.screen{position:absolute;left:12px;top:10px;width:366px;height:152px}
+.screen .scr{position:absolute;inset:0;background:url(art/banner-beacon-call.webp) 50% 30%/cover}
+.screen .scr::before{content:'';position:absolute;inset:0;background:linear-gradient(rgba(20,200,200,.22),rgba(5,7,10,.65));mix-blend-mode:normal}
+.screen .scr::after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(rgba(0,0,0,.28) 0 1px,transparent 1px 3px);mix-blend-mode:multiply}
+.stitle{position:absolute;left:0;right:0;bottom:8px;text-align:center;z-index:4}
+.stitle b{display:block;font:700 25px 'Cinzel';letter-spacing:4px;color:#ffd27f;text-shadow:0 3px 0 #2e1e06,0 4px 12px #000}
+.stitle span{font:600 11.5px 'Source Sans 3';color:#9ff;letter-spacing:2px;text-shadow:0 1px 4px #000}
+.live{position:absolute;left:10px;top:8px;z-index:4;font:700 9.5px 'Source Sans 3';letter-spacing:1.5px;color:#8ff8f2;display:flex;align-items:center;gap:5px;text-shadow:0 0 6px #000}
+.live i{width:7px;height:7px;border-radius:50%;background:#4dff9a;box-shadow:0 0 8px #4dff9a}
+.tap{position:absolute;right:10px;top:8px;z-index:4;font:700 9.5px 'Source Sans 3';letter-spacing:1px;color:#ffe2a6;text-shadow:0 0 6px #000;background:rgba(0,0,0,.45);padding:1px 6px;border:1px solid #6b4a16;border-radius:9px}
+/* console */
+.cons{position:absolute;left:12px;top:172px;width:366px;height:138px}
+.cons .gin{padding:7px 9px}
+.sig{display:flex;gap:5px;align-items:flex-end}
+.sig .sframe{width:42px;height:50px;flex:none;--c:5px}
+.sig .sin{--c:4px}
+.sig .big{width:56px;height:62px}
+.sig .tile{height:100%}
+.lbl{font:700 9px 'Source Sans 3';letter-spacing:1.5px;color:var(--gold)}
+.led{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;width:100%}
+.led i{height:9px;border-radius:2px;background:#10202a;box-shadow:inset 0 0 0 1px #2e4048}
+.led i.on{background:linear-gradient(#8ff8f2,#1fb5b0);box-shadow:0 0 6px rgba(63,240,255,.8),inset 0 0 0 1px #8ff8f2}
+.led.gl i.on{background:linear-gradient(#ffe2a6,#f0a02c);box-shadow:0 0 6px rgba(255,179,71,.8),inset 0 0 0 1px #ffe2a6}
+.ctop{display:flex;gap:10px}
+.cinfo{flex:1;display:flex;flex-direction:column;gap:3px;padding-top:2px}
+.cinfo .t{display:flex;justify-content:space-between;font:700 10px 'Source Sans 3';color:#dffcff}
+.cinfo .t em{font-style:normal;color:#8ff8f2}
+.odds1{display:flex;gap:7px;font:700 10px 'Source Sans 3';margin-top:3px;align-items:center}
+.cbtn{display:flex;gap:8px;margin-top:8px}
+.cbtn .btnw{flex:1}.cbtn .btn{height:34px;font-size:14px}
+/* floor */
+.floor{position:absolute;left:0;right:0;top:336px;bottom:0;overflow:hidden;background:#07090c}
+.floor .tiles{position:absolute;left:-60px;right:-60px;top:-30px;height:420px;background:url(art/ground.webp) 0 0/150px;filter:brightness(.7) saturate(.9);transform:perspective(260px) rotateX(38deg);transform-origin:50% 0}
+.floor::after{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 38%,transparent 25%,rgba(5,7,10,.88) 82%),linear-gradient(rgba(5,7,10,.7),transparent 25%)}
+.pad{position:absolute;left:50%;top:128px;width:270px;height:78px;margin-left:-135px;border-radius:50%;z-index:3;
+  background:radial-gradient(ellipse,rgba(40,230,220,.55),rgba(20,160,160,.25) 45%,transparent 70%);box-shadow:0 0 0 2px rgba(143,248,242,.5),inset 0 0 0 10px rgba(5,7,10,.5),0 0 28px rgba(63,240,255,.6)}
+.pad::before{content:'';position:absolute;inset:14px;border-radius:50%;border:1.5px dashed rgba(143,248,242,.6)}
+.chest{position:absolute;left:50%;top:6px;width:142px;margin-left:-71px;z-index:5;filter:drop-shadow(0 8px 6px rgba(0,0,0,.8)) drop-shadow(0 0 18px rgba(63,240,255,.55))}
+.fl{position:absolute;z-index:6;filter:drop-shadow(0 4px 4px #000) drop-shadow(0 0 9px rgba(63,240,255,.65))}
+.sign{position:absolute;left:50%;top:22px;transform:translateX(-50%);z-index:8;text-align:center;width:340px}
+.sign b{display:block;font:700 25px 'Cinzel';letter-spacing:4px;color:#ffd27f;text-shadow:0 3px 0 #2e1e06,0 4px 12px #000}
+.sign span{font:600 11.5px 'Source Sans 3';color:#9ff;letter-spacing:2px;text-shadow:0 1px 4px #000}
+.ped{position:absolute;left:12px;top:202px;width:366px;height:118px;z-index:9}
+.ped .gin{padding:8px 10px}
+.beam{position:absolute;left:50%;top:-160px;width:240px;height:320px;margin-left:-120px;background:conic-gradient(from 180deg at 50% 0,transparent 160deg,rgba(63,240,255,.10) 180deg,transparent 200deg);z-index:2}
+</style></head><body>
+<div class="stage"><div class="body"></div>
+<img class="hdr" src="chrome/hud-plaque-tabs.png">
+<div class="scene">
+ <div class="wall"></div>
+ <!-- LEADER TERMINAL -->
+ <div class="screen shadow"><div class="gframe oct" style="height:100%"><div class="grim"><div class="gin grain" style="background:#05070a">
+   <div class="scr"></div><div class="live"><i></i>LEADER SIGNAL · LIVE</div><div class="tap">TAP ▸ DETAILS</div>
+   <div class="stitle"><b>BEACON CALL</b><span>RECRUITMENT TERMINAL · LEADERS</span></div>
+ </div></div></div></div>
+ <div class="cons shadow"><div class="gframe oct" style="height:100%"><div class="grim"><div class="gin grain">
+   <div class="ctop">
+     <div><div class="lbl">POOL · 6/11 RECRUITED</div><div class="sig" id="sig" style="margin-top:3px"></div></div>
+     <div class="cinfo"><div class="lbl">PITY</div><div class="led" id="ledL"></div><div class="t"><span>EPIC+</span><em>in 7</em></div><div class="led gl" id="ledL2" style="margin-top:1px"></div><div class="t"><span>LEGENDARY</span><em>in 44</em></div></div>
+   </div>
+   <div class="cbtn"><div class="btnw"><div class="btn cyan">Recruit x1 · 1 <img class="core" src="art/hud-core.webp"></div></div><div class="btnw"><div class="btn gold">Recruit x10 · 10 <img class="core" src="art/hud-core.webp"></div></div></div>
+ </div></div></div></div>
+
+ <div class="rail" id="rail"></div>
+
+ <!-- GEAR FORGE -->
+ <div class="floor"><div class="tiles"></div><div class="beam"></div>
+   <div class="sign"><b>ARMORY FORGE</b><span>FORGE VAULT · ARMOR &amp; WEAPONS</span></div>
+   <div class="pad"></div>
+   <img class="fl" src="art/gear-beaconEdge.webp" style="left:20px;top:78px;width:88px;transform:rotate(-14deg)">
+   <img class="fl" src="art/gear-dawnforgedAegis.webp" style="right:18px;top:72px;width:88px">
+   <img class="fl" src="art/gear-lumenLance.webp" style="left:56px;top:134px;width:54px;transform:rotate(8deg);opacity:.55;filter:brightness(.4) drop-shadow(0 0 6px rgba(63,240,255,.3))">
+   <img class="fl" src="art/gear-wardenShell.webp" style="right:58px;top:134px;width:50px;opacity:.55;filter:brightness(.4) drop-shadow(0 0 6px rgba(63,240,255,.3))">
+   <img class="chest" src="art/chest-open.webp" style="top:58px">
+   <div class="tap" style="position:absolute;right:10px;top:8px;z-index:9">TAP ▸ DETAILS</div>
+   <div class="live" style="position:absolute;left:12px;top:8px;z-index:9"><i></i>FORGE · ONLINE</div>
+   <div class="ped shadow"><div class="gframe oct" style="height:100%"><div class="grim"><div class="gin grain">
+     <div class="lbl" style="color:#8ff8f2;display:flex;justify-content:space-between"><span>PITY · 5/9 GEAR FOUND</span><span style="color:#dffcff">EPIC+ in 4 · LEGEND. in 38</span></div>
+     <div class="led" id="ledG" style="margin-top:4px"></div><div class="led gl" id="ledG2" style="margin-top:3px"></div>
+     <div class="cbtn" style="margin-top:7px"><div class="btnw"><div class="btn cyan">Forge x1 · 1 <img class="core" src="art/hud-core.webp"></div></div><div class="btnw"><div class="btn gold">Forge x10 · 10 <img class="core" src="art/hud-core.webp"></div></div></div>
+   </div></div></div></div>
+ </div>
+</div>
+<img class="nav" src="chrome/nav.png"></div>
+<script>
+const R={common:'#9aa6b8',rare:'#4a8cff',epic:'#b05cff',legendary:'#ffb347'};
+const sig=[['kael','legendary',1,1],['seren','legendary',1,0],['lyra','epic',1,0],['nova','rare',0,0],['rook','common',0,0]];
+document.getElementById('sig').innerHTML=sig.map(([id,r,own,big])=>`<div class="sframe ${big?'big':''}" style="--rim:${own?R[r]:'#3b4452'}"><div class="sin tile ${own?'':'dim'}" style="height:100%"><img src="art/leader-${id}.webp"></div></div>`).join('');
+const leds=(n,on)=>Array.from({length:n},(_,i)=>`<i class="${i<on?'on':''}"></i>`).join('');
+document.getElementById('ledL').innerHTML=leds(10,3);document.getElementById('ledL2').innerHTML=leds(10,2);
+document.getElementById('ledG').innerHTML=leds(10,6);document.getElementById('ledG2').innerHTML=leds(10,4);
+document.getElementById('rail').innerHTML=[10,60,110,160,230,280,330,370].map(x=>`<i style="left:${x}px"></i>`).join('');
+</script></body></html>

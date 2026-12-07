@@ -1,0 +1,81 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=390"><link rel="stylesheet" href="common.css">
+<style>
+.hdr{position:absolute;left:0;top:0;width:390px;height:176px;z-index:21}
+.card{position:absolute;top:186px;width:182px;height:456px}
+.card .gin{display:flex;flex-direction:column}
+.art{position:relative;height:150px;flex:none;overflow:hidden}
+.art .bg{position:absolute;inset:0;background-size:cover}
+.art::after{content:'';position:absolute;inset:0;background:linear-gradient(rgba(5,7,10,.15) 40%,rgba(10,13,18,.96))}
+.title{position:absolute;left:0;right:0;top:9px;text-align:center;z-index:3}
+.title b{display:block;font:700 16px 'Cinzel';letter-spacing:1.5px;color:#ffd27f;text-shadow:0 2px 0 #2e1e06,0 3px 8px #000}
+.title span{display:block;font:600 11.5px 'Source Sans 3';color:#e8d6b0;letter-spacing:.5px;margin-top:2px;text-shadow:0 1px 3px #000,0 0 6px #000}
+.feat{position:relative;margin:-60px 8px 0;z-index:4;height:104px;display:flex;gap:8px}
+.feat .tile{width:72px;height:96px;flex:none}
+.feat .tx{padding-top:3px}
+.tag{display:inline-block;font:700 9.5px 'Source Sans 3';letter-spacing:1.5px;padding:1px 6px;background:linear-gradient(#ffe2a6,#d9922e);color:#2a1703;clip-path:polygon(4px 0,100% 0,calc(100% - 4px) 100%,0 100%)}
+.nm{font:700 17px 'Source Sans 3';margin-top:3px;line-height:1}
+.rr{font:600 11px 'Source Sans 3';color:#e8c27a;margin-top:2px}
+.bf{font:600 11px 'Source Sans 3';color:var(--cyan);margin-top:3px;line-height:1.15}
+.odds{display:flex;justify-content:space-around;align-items:center;margin:8px 8px 0;padding:5px 6px;background:rgba(5,7,10,.7);border:1px solid #6b4a16;border-radius:9px}
+.rt{margin:2px 10px 0;text-align:center;font:600 8.5px 'Source Sans 3';color:var(--dim);letter-spacing:.3px}
+.pity{margin:14px 10px 0}
+.pity .row{display:flex;justify-content:space-between;font:700 10.5px 'Source Sans 3';color:#dffcff;margin-bottom:2px}
+.pity .row em{font-style:normal;color:#8ff8f2}
+.pity .row2{margin-top:5px}
+.btns{position:absolute;left:8px;right:8px;bottom:26px;display:flex;flex-direction:column;gap:6px}
+.pool{position:absolute;left:0;right:0;bottom:7px;text-align:center;font:600 10.5px 'Source Sans 3';color:var(--dim)}
+.glowL{position:absolute;left:50%;top:30px;width:200px;height:120px;margin-left:-100px;background:radial-gradient(closest-side,rgba(255,170,60,.55),transparent);mix-blend-mode:screen;z-index:2}
+.glowG{background:radial-gradient(closest-side,rgba(40,230,220,.5),transparent)}
+.floats{position:absolute;inset:0;z-index:2}
+.floats img{position:absolute;filter:drop-shadow(0 3px 4px #000) drop-shadow(0 0 8px rgba(63,240,255,.55))}
+.strip{position:absolute;left:10px;right:10px;top:652px;height:98px}
+.strip .gin{padding:8px 12px}
+.strip h4{font:700 12px 'Source Sans 3';letter-spacing:2px;color:var(--gold);display:flex;align-items:center;gap:7px}
+.strip h4 span.r{margin-left:auto;font-weight:600;letter-spacing:0;color:var(--dim)}
+.hist{display:flex;gap:6px;margin-top:7px}
+.hist .tile{width:44px;height:50px;flex:none}
+.hist .tile b{position:absolute;left:0;right:0;bottom:0;text-align:center;font:700 8.5px 'Source Sans 3';background:rgba(0,0,0,.65);color:#ffe2a6;z-index:3;line-height:11px}
+.hist .k{position:absolute;top:0;left:0;z-index:3;font:700 8px 'Source Sans 3';background:#1fb5b0;color:#021;padding:0 3px}
+.hist .k.l{background:#ffb347}
+</style></head><body>
+<div class="stage"><div class="body"></div>
+<img class="hdr" src="chrome/hud-plaque-tabs.png">
+
+<!-- LEADER GACHA -->
+<div class="card shadow" style="left:10px"><div class="gframe oct" style="height:100%"><div class="grim"><div class="gin grain">
+  <div class="art"><div class="bg" style="background-image:url(art/banner-beacon-call.webp);background-position:8% 40%;background-size:auto 150%"></div><div class="glowL"></div>
+    <div class="title"><b>BEACON CALL</b><span>Recruit Leaders</span></div></div>
+  <div class="feat"><div class="sframe shadow" style="--rim:#ffb347;width:76px;height:100px;flex:none"><div class="sin tile" style="height:100%"><img src="art/leader-kael.webp"></div></div>
+    <div class="tx"><span class="tag">FEATURED</span><div class="nm" style="color:#ffc46b">Kael</div><div class="rr">Legendary</div><div class="rr" style="margin-top:0;color:#bfae8a">Lightbringer</div><div class="bf">+25% Bearer ATK</div></div></div>
+  <div class="odds" id="oddsL"></div><div class="rt">Common · Rare · Epic · Legendary</div>
+  <div class="pity"><div class="row"><span>EPIC+ PITY</span><em>in 7 pulls</em></div><div class="bar"><i style="width:30%"></i></div>
+    <div class="row row2"><span>LEGENDARY PITY</span><em>in 44 pulls</em></div><div class="bar g"><i style="width:27%"></i></div></div>
+  <div class="btns"><div class="btnw"><div class="btn cyan">Pull x1 · 1 <img class="core" src="art/hud-core.webp"></div></div><div class="btnw"><div class="btn gold">Pull x10 · 10 <img class="core" src="art/hud-core.webp"></div></div></div>
+  <div class="pool">11 leaders · 6 recruited · dupes ★ up</div>
+</div></div></div></div>
+
+<!-- GEAR GACHA -->
+<div class="card shadow" style="left:198px"><div class="gframe oct" style="height:100%"><div class="grim"><div class="gin grain">
+  <div class="art"><div class="bg" style="background-image:url(art/banner-beacon-surge.webp);background-position:50% 30%;background-size:auto 150%"></div><div class="glowL glowG"></div>
+    <div class="floats"><img src="art/gear-beaconEdge.webp" style="left:4px;top:62px;width:56px;transform:rotate(-12deg)"><img src="art/gear-dawnforgedAegis.webp" style="left:60px;top:52px;width:64px"><img src="art/gear-lumenLance.webp" style="right:2px;top:64px;width:54px;transform:rotate(10deg)"></div>
+    <div class="title"><b>ARMORY FORGE</b><span>Armor · Weapons</span></div></div>
+  <div class="feat"><div class="sframe shadow" style="--rim:#ffb347;width:76px;height:100px;flex:none"><div class="sin tile gear" style="height:100%"><img src="art/gear-beaconEdge.webp"></div></div>
+    <div class="tx"><span class="tag">FEATURED</span><div class="nm" style="color:#ffc46b;font-size:14px;white-space:nowrap">Beacon Edge</div><div class="rr">Legendary weapon</div><div class="bf">+25% squad ATK</div></div></div>
+  <div class="odds" id="oddsG"></div><div class="rt">Common · Rare · Epic · Legendary</div>
+  <div class="pity"><div class="row"><span>EPIC+ PITY</span><em>in 4 pulls</em></div><div class="bar"><i style="width:60%"></i></div>
+    <div class="row row2"><span>LEGENDARY PITY</span><em>in 38 pulls</em></div><div class="bar g"><i style="width:37%"></i></div></div>
+  <div class="btns"><div class="btnw"><div class="btn cyan">Pull x1 · 1 <img class="core" src="art/hud-core.webp"></div></div><div class="btnw"><div class="btn gold">Pull x10 · 10 <img class="core" src="art/hud-core.webp"></div></div></div>
+  <div class="pool">9 gear · 5 found · dupes stack</div>
+</div></div></div></div>
+
+<div class="strip shadow"><div class="gframe oct" style="height:100%"><div class="grim"><div class="gin grain">
+  <h4><span class="diamond" style="--c:#ffb347"></span>RECRUIT HISTORY<span class="r">12 pulls total</span></h4>
+  <div class="hist" id="hist"></div>
+</div></div></div></div>
+<img class="nav" src="chrome/nav.png"></div>
+<script>
+const R={common:['Common','#9aa6b8',60],rare:['Rare','#4a8cff',28],epic:['Epic','#b05cff',10],legendary:['Legendary','#ffb347',2]};
+for(const id of ['oddsL','oddsG'])document.getElementById(id).innerHTML=Object.values(R).map(r=>`<div class="chip"><span class="diamond" style="--c:${r[1]};width:8px;height:8px;margin-right:2px"></span>${r[2]}%</div>`).join('');
+const H=[['l','kael','legendary','NEW'],['g','arcRifle','rare','x2'],['l','lyra','epic','★2'],['g','fieldWeave','common','x2'],['l','vex','rare','NEW'],['g','scrapPlating','common','NEW'],['l','orin','rare','NEW']];
+document.getElementById('hist').innerHTML=H.map(([k,id,r,t])=>`<div class="sframe" style="--rim:${R[r][1]};--c:5px;width:44px;height:50px;flex:none"><div class="sin tile ${k=='g'?'gear':''}" style="--c:4px;height:100%"><img src="art/${k=='l'?'leader':'gear'}-${id}.webp"><i class="k ${k}">${k=='l'?'L':'G'}</i><b>${t}</b></div></div>`).join('');
+</script></body></html>
