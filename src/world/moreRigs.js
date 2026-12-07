@@ -1,6 +1,6 @@
 // World-map rigs built from each creature's original painting (main 407be7b).
 // Parts are sliced from cr-*.webp — no invented limbs, no Scuttler-style plates.
-// Motion is type-specific. Scuttler gait stays in creatureRig.js and is not altered here.
+// Motion is type-specific; every creature (Scuttler included) is a sliced original painting.
 import droneBody from '../art/world/creatures/drone/body.webp';
 import droneWingL from '../art/world/creatures/drone/wingL.webp';
 import droneWingRU from '../art/world/creatures/drone/wingRU.webp';
@@ -29,6 +29,12 @@ import behLeg2 from '../art/world/creatures/behemoth/leg2.webp';
 import behLeg3 from '../art/world/creatures/behemoth/leg3.webp';
 import behLeg4 from '../art/world/creatures/behemoth/leg4.webp';
 import behLeg5 from '../art/world/creatures/behemoth/leg5.webp';
+import scBody from '../art/world/creatures/scuttler/body.webp';
+import scLegLA from '../art/world/creatures/scuttler/legLA.webp';
+import scLegLB from '../art/world/creatures/scuttler/legLB.webp';
+import scLegC from '../art/world/creatures/scuttler/legC.webp';
+import scLegR1 from '../art/world/creatures/scuttler/legR1.webp';
+import scLegR2 from '../art/world/creatures/scuttler/legR2.webp';
 
 export const MORE_PART_URLS = {
   'rig-drone-body': droneBody, 'rig-drone-wingL': droneWingL, 'rig-drone-wingRU': droneWingRU,
@@ -42,9 +48,11 @@ export const MORE_PART_URLS = {
   'rig-behemoth-body': behBody, 'rig-behemoth-leg0': behLeg0, 'rig-behemoth-leg1': behLeg1,
   'rig-behemoth-leg2': behLeg2, 'rig-behemoth-leg3': behLeg3, 'rig-behemoth-leg4': behLeg4,
   'rig-behemoth-leg5': behLeg5,
+  'rig-scuttler-body': scBody, 'rig-scuttler-legLA': scLegLA, 'rig-scuttler-legLB': scLegLB,
+  'rig-scuttler-legC': scLegC, 'rig-scuttler-legR1': scLegR1, 'rig-scuttler-legR2': scLegR2,
 };
 
-export const TYPED = new Set(['drone', 'hound', 'golem', 'wyrm', 'behemoth']);
+export const TYPED = new Set(['drone', 'hound', 'golem', 'wyrm', 'behemoth', 'scuttler']);
 
 const TAU = Math.PI * 2;
 const TEX = 256;
@@ -62,45 +70,58 @@ const CFG = {
   // k 1.36 is kept as a motion scale for the heavier stomp; on-map size is crW 190.
   behemoth: { crW: 190, k: 1.36, maxV: 11, turnRate: 1.25, faceRate: 2.6, stride: 22, duty: 0.72, lift: 8, period: [0.62, 0.92], bob: 8, dust: 1.5, heavy: true },
   wyrm: { crW: 160, maxV: 18, turnRate: 2.1, faceRate: 3.6 },
+  // Scuttler: the original painted 3/4 creature (same art, light and scale as the others), sliced into body + 5 legs.
+  scuttler: { crW: 90, maxV: 28, turnRate: 2.8, faceRate: 5.5, stride: 20, duty: 0.5, lift: 8, period: [0.2, 0.34], bob: 2.2 },
 };
 
 const PARTS = {
   drone: {
-    body: { key: 'rig-drone-body', box: [35, 6, 225, 253], pivot: [128, 160] },
-    abdomen: { key: 'rig-drone-abdomen', box: [114, 101, 176, 239], pivot: [148, 118] },
+    body: { key: 'rig-drone-body', box: [40, 9, 223, 250], pivot: [128, 160] },
+    abdomen: { key: 'rig-drone-abdomen', box: [110, 103, 174, 251], pivot: [148, 118] },
+    // Each wing is ONE whole painted piece (tip included), pinned at its root where the body hides the joint.
     wings: [
-      { key: 'rig-drone-wingL', box: [31, 9, 113, 82], pivot: [88, 76], rest: -0.55, flap: 1, behind: true },
-      { key: 'rig-drone-wingRU', box: [124, 14, 216, 95], pivot: [136, 78], rest: 0.35, flap: -1, behind: true },
-      { key: 'rig-drone-wingRL', box: [129, 70, 197, 123], pivot: [144, 96], rest: 0.55, flap: -0.7, behind: true },
+      { key: 'rig-drone-wingL', box: [33, 11, 91, 86], pivot: [84.5, 79.5], flap: 1, behind: true },
+      { key: 'rig-drone-wingRU', box: [105, 8, 223, 94], pivot: [107.9, 89.5], flap: -1, behind: true },
+      { key: 'rig-drone-wingRL', box: [129, 75, 195, 100], pivot: [131.7, 92.1], flap: -0.7, behind: true },
     ],
   },
   hound: {
     body: { key: 'rig-hound-body', box: [16, 6, 241, 254] },
     legs: [
-      { key: 'rig-hound-legFL', box: [35, 146, 101, 220], hip: [80, 154], foot: [52, 214], pair: 0, behind: true },
-      { key: 'rig-hound-legBL', box: [194, 115, 239, 201], hip: [214, 130], foot: [228, 190], pair: 1, behind: true },
-      { key: 'rig-hound-legFR', box: [109, 148, 157, 252], hip: [126, 154], foot: [136, 244], pair: 1, behind: false },
-      { key: 'rig-hound-legBR', box: [156, 129, 221, 203], hip: [180, 140], foot: [200, 218], pair: 0, behind: false },
+      { key: 'rig-hound-legFL', box: [32, 149, 99, 230], hip: [80, 154], foot: [52, 214], pair: 0, behind: true },
+      { key: 'rig-hound-legBL', box: [196, 118, 237, 201], hip: [214, 130], foot: [228, 190], pair: 1, behind: true },
+      { key: 'rig-hound-legFR', box: [98, 151, 161, 252], hip: [126, 154], foot: [136, 244], pair: 1, behind: false },
+      { key: 'rig-hound-legBR', box: [148, 132, 219, 201], hip: [180, 140], foot: [200, 218], pair: 0, behind: false },
     ],
   },
   golem: {
     body: { key: 'rig-golem-body', box: [38, 6, 218, 254] },
     legs: [
-      { key: 'rig-golem-legFL', box: [39, 161, 91, 221], hip: [66, 172], foot: [52, 214], pair: 0, behind: true },
-      { key: 'rig-golem-legBL', box: [84, 171, 129, 209], hip: [106, 180], foot: [108, 212], pair: 1, behind: true },
-      { key: 'rig-golem-legFR', box: [105, 163, 163, 254], hip: [128, 172], foot: [138, 248], pair: 1, behind: false },
-      { key: 'rig-golem-legBR', box: [162, 147, 218, 224], hip: [186, 158], foot: [200, 216], pair: 0, behind: false },
+      { key: 'rig-golem-legFL', box: [40, 164, 97, 232], hip: [66, 172], foot: [52, 214], pair: 0, behind: true },
+      { key: 'rig-golem-legBL', box: [86, 174, 127, 207], hip: [106, 180], foot: [108, 212], pair: 1, behind: true },
+      { key: 'rig-golem-legFR', box: [106, 166, 172, 252], hip: [128, 172], foot: [138, 248], pair: 1, behind: false },
+      { key: 'rig-golem-legBR', box: [150, 150, 216, 228], hip: [186, 158], foot: [200, 216], pair: 0, behind: false },
     ],
   },
   behemoth: {
     body: { key: 'rig-behemoth-body', box: [41, 6, 213, 254] },
     legs: [
-      { key: 'rig-behemoth-leg0', box: [41, 167, 82, 230], hip: [58, 178], foot: [52, 222], group: 0, behind: true },
-      { key: 'rig-behemoth-leg5', box: [178, 151, 215, 218], hip: [202, 164], foot: [208, 208], group: 2, behind: true },
-      { key: 'rig-behemoth-leg1', box: [60, 169, 107, 225], hip: [84, 180], foot: [82, 222], group: 1, behind: false },
-      { key: 'rig-behemoth-leg2', box: [92, 169, 141, 232], hip: [114, 180], foot: [114, 224], group: 2, behind: false },
-      { key: 'rig-behemoth-leg3', box: [118, 169, 171, 243], hip: [142, 180], foot: [144, 240], group: 0, behind: false },
-      { key: 'rig-behemoth-leg4', box: [148, 163, 200, 233], hip: [172, 174], foot: [176, 224], group: 1, behind: false },
+      { key: 'rig-behemoth-leg0', box: [43, 170, 93, 230], hip: [58, 178], foot: [52, 222], group: 0, behind: true },
+      { key: 'rig-behemoth-leg5', box: [167, 154, 213, 224], hip: [202, 164], foot: [208, 208], group: 2, behind: true },
+      { key: 'rig-behemoth-leg1', box: [62, 172, 107, 225], hip: [84, 180], foot: [82, 222], group: 1, behind: false },
+      { key: 'rig-behemoth-leg2', box: [94, 172, 139, 231], hip: [114, 180], foot: [114, 224], group: 2, behind: false },
+      { key: 'rig-behemoth-leg3', box: [119, 172, 170, 252], hip: [142, 180], foot: [144, 240], group: 0, behind: false },
+      { key: 'rig-behemoth-leg4', box: [136, 166, 199, 243], hip: [172, 174], foot: [176, 224], group: 1, behind: false },
+    ],
+  },
+  scuttler: {
+    body: { key: 'rig-scuttler-body', box: [9, 8, 224, 226] },
+    legs: [
+      { key: 'rig-scuttler-legLA', box: [8, 96, 60, 177], hip: [48, 106], foot: [10, 165], pair: 0, behind: true },
+      { key: 'rig-scuttler-legLB', box: [10, 137, 61, 221], hip: [50, 146], foot: [12, 220], pair: 1, behind: true },
+      { key: 'rig-scuttler-legR2', box: [200, 91, 246, 197], hip: [210, 100], foot: [243, 196], pair: 0, behind: true },
+      { key: 'rig-scuttler-legC', box: [111, 119, 164, 252], hip: [150, 132], foot: [113, 247], pair: 1, behind: false },
+      { key: 'rig-scuttler-legR1', box: [166, 106, 213, 232], hip: [178, 118], foot: [199, 232], pair: 0, behind: false },
     ],
   },
   wyrm: {
@@ -343,7 +364,7 @@ function buildWyrm(scene, seed) {
 export function buildTypedRig(scene, type, seed = 1) {
   const need = {
     drone: 'rig-drone-body', hound: 'rig-hound-body', golem: 'rig-golem-body',
-    wyrm: 'rig-wyrm-head', behemoth: 'rig-behemoth-body',
+    wyrm: 'rig-wyrm-head', behemoth: 'rig-behemoth-body', scuttler: 'rig-scuttler-body',
   }[type];
   if (!need || !scene.textures.exists(need)) return null;
   if (type === 'drone') return buildDrone(scene, seed);
@@ -354,9 +375,11 @@ export function buildTypedRig(scene, type, seed = 1) {
 // ---- Idle (stationary World map): eased sine loops only, per-creature phase and period. ----
 // Amplitudes are in texture px / radians and sized to read at the default World zoom (0.55).
 const IDLE = {
-  hound: { breath: [2.5, 0.045, -0.015], shift: [3.9, 14, 0.04, 1.5], look: [7.4, 0.07], rear: [214, 196] },
-  golem: { breath: [3.7, 0.035, -0.012], shift: [5.2, 16, 0.055, 5], lift: 7 },
-  behemoth: { breath: [4.6, 0.062, -0.02], shift: [6.6, 12, 0.035, 3] },
+  hound: { breath: [2.5, 0.045, -0.015], shift: [3.9, 9, 0.04, 1.5], look: [7.4, 0.07], rear: [214, 196] },
+  golem: { breath: [3.7, 0.035, -0.012], shift: [5.2, 10, 0.055, 5], lift: 5 },
+  behemoth: { breath: [4.6, 0.062, -0.02], shift: [6.6, 8, 0.035, 3] },
+  // Scuttler: shell breathes, body rocks over planted feet, each leg taps/lifts on its own slow beat.
+  scuttler: { breath: [3.1, 0.065, -0.02], shift: [4.6, 8, 0.05, 2.4], tap: [2.6, 8] },
 };
 const wave = (rig, per, off = 0) => Math.sin(TAU * rig.t / (per * rig.pv) + rig.ph + off);
 const bump = (s) => (s > 0 ? s * s * s : 0); // smooth one-sided pulse (zero slope at both ends)
@@ -370,14 +393,18 @@ function rotAbout(px, py, cx, cy, r) {
   const c = Math.cos(r), s = Math.sin(r), dx = px - cx, dy = py - cy;
   return [cx + dx * c - dy * s, cy + dx * s + dy * c];
 }
-function aimLeg(L, hx, hy, fx, fy) {
-  // texture coords in, container coords out: hip follows the body, foot stays planted
+// Seam rule: a leg never turns more than REL_ROT from the body, so the painted overlap (thigh band + leg top)
+// always covers the cut: REL_ROT x the longest seam reach (~26 tex px) stays under 3 px against ~10 px of overlap.
+const REL_ROT = 0.1, REL_STRETCH = 0.05;
+function aimLeg(L, hx, hy, fx, fy, bodyRot) {
+  // texture coords in, container coords out: hip follows the body; the foot tries to stay planted within the limit
   const rx = L.foot[0] - L.hip[0], ry = L.foot[1] - L.hip[1];
   const dx = fx - hx, dy = fy - hy;
   const rest = Math.hypot(rx, ry) || 1, len = Math.hypot(dx, dy) || 1;
+  const want = Math.atan2(dy, dx) - Math.atan2(ry, rx);
   L.im.setPosition(hx - FOOT.x, hy - FOOT.y)
-    .setRotation(clamp(Math.atan2(dy, dx) - Math.atan2(ry, rx), -0.2, 0.2))
-    .setScale(1, clamp(len / rest, 0.86, 1.14));
+    .setRotation(bodyRot + clamp(want - bodyRot, -REL_ROT, REL_ROT))
+    .setScale(1, clamp(len / rest, 1 - REL_STRETCH, 1 + REL_STRETCH));
 }
 function tickWalkerIdle(rig, o) {
   seedPhase(rig);
@@ -397,7 +424,7 @@ function tickWalkerIdle(rig, o) {
   };
   const [ox, oy] = map(FOOT.x, FOOT.y);
   rig.body.setPosition(ox - FOOT.x, oy - FOOT.y).setRotation(rs + look).setScale(sx, sy);
-  for (const L of rig.legs) {
+  for (const [li, L] of rig.legs.entries()) {
     const [hx, hy] = map(L.hip[0], L.hip[1]);
     let fx = L.foot[0], fy = L.foot[1];
     if (I.lift) { // weight transfer: the unloaded pair eases a foot off the ground at the end of the sway
@@ -405,7 +432,8 @@ function tickWalkerIdle(rig, o) {
       const un = front ? Math.max(0, w) : Math.max(0, -w);
       fy -= I.lift * smooth(clamp((un - 0.55) / 0.45, 0, 1));
     }
-    aimLeg(L, hx, hy, fx, fy);
+    if (I.tap) fy -= I.tap[1] * bump(wave(rig, I.tap[0] + li * 0.41, li * 2.3 + 1.1));
+    aimLeg(L, hx, hy, fx, fy, rs + look);
   }
   placeRoot(rig, o, 0, 0);
   rig.g0.setVisible(false);
@@ -420,7 +448,7 @@ function tickDrone(rig, o, idle) {
   placeRoot(rig, o, hover, rig.bank);
   const beat = 0.75 + 0.25 * wave(rig, 1.1, 1.9);
   rig.wings.forEach((w, i) => {
-    w.im.setRotation(Math.sin(rig.t * TAU * 4.2 + i * 0.85 + rig.ph) * 0.24 * beat * w.flap);
+    w.im.setRotation(Math.sin(rig.t * TAU * 4.2 + i * 0.85 + rig.ph) * 0.2 * beat * w.flap);
   });
   rig.abdomen.setRotation(-rig.bank * 0.6 + 0.05 * wave(rig, 2.3, 2.6));
   tintAll(rig, o.tint);
