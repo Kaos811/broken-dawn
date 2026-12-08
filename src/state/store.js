@@ -62,7 +62,7 @@ function defaultState() {
     daily: { lastDay: null, streak: 0 },     // daily login reward (local calendar days)
     claims: { beacon: [], milestones: [] },  // one-time Core rewards already claimed
     construction: [],       // running upgrades: [{ id, toLevel, cost, total, progress }] (progress in seconds)
-    gacha: { sinceEpic: 0, sinceLegendary: 0, total: 0, history: [] },
+    gacha: { total: 0, history: [], leader: { sinceEpic: 0, sinceLegendary: 0, total: 0 }, gear: { sinceEpic: 0, sinceLegendary: 0, total: 0 } },
     rally: defaultRally(),
     hunt: defaultHunt(),                       // stage 3: player-side hunt progress (stamina, kills, reports)
     infirmary: { wounded: emptyWounded(), queue: [] }, // wounded[type][origin squad] + healing batches
@@ -341,10 +341,15 @@ function sanitize(raw) {
     milestones: [...new Set((Array.isArray(raw.claims?.milestones) ? raw.claims.milestones : []).filter((id) => msIds.has(id)))],
   };
   const g = raw.gacha ?? {};
-  s.gacha = {
-    sinceEpic: int(g.sinceEpic), sinceLegendary: int(g.sinceLegendary), total: int(g.total),
-    history: (Array.isArray(g.history) ? g.history : []).filter((h) => h && (LEADERS[h.id] || GEAR[h.id])).slice(0, GACHA.historySize),
-  };
+  // Split gacha: each banner has its own pity. Saves from the shared gacha (top-level sinceEpic /
+  // sinceLegendary) carry that progress into BOTH banners, so nobody loses pity they had built up.
+  const hist = (Array.isArray(g.history) ? g.history : []).filter((h) => h && (LEADERS[h.id] || GEAR[h.id])).slice(0, GACHA.historySize);
+  const banner = (b, kind) => ({
+    sinceEpic: Math.min(GACHA.pityEpic - 1, int(b?.sinceEpic ?? g.sinceEpic)),
+    sinceLegendary: Math.min(GACHA.pityLegendary - 1, int(b?.sinceLegendary ?? g.sinceLegendary)),
+    total: int(b?.total ?? hist.filter((h) => (h.kind ?? (LEADERS[h.id] ? 'leader' : 'gear')) === kind).length),
+  });
+  s.gacha = { total: int(g.total), history: hist, leader: banner(g.leader, 'leader'), gear: banner(g.gear, 'gear') };
   // Squads: clamp formations to owned troops, drop unknown leaders/gear, one leader per squad.
   const assigned = Object.fromEntries(TROOP_IDS.map((t) => [t, 0]));
   const usedLeaders = new Set();
@@ -512,6 +517,8 @@ class Store extends Emitter {
   }
 
   setSeed(seed) { this.rng = seed == null ? Math.random : mulberry32(seed); }
+  // tests: run the save sanitizer/migration on a raw save object without loading it
+  sanitizeRaw(raw) { return sanitize(raw); }
 
   load() {
     const slot = bootSlot();
@@ -1321,8 +1328,19 @@ class Store extends Emitter {
   }
 
   // ---- Gacha ----------------------------------------------------------
-  rollRarity() {
+  // Pity state of one banner ('leader' = Beacon Call, 'gear' = Armory Forge)
+  bannerState(banner = 'leader') {
     const g = this.state.gacha;
+    if (!g[banner]) g[banner] = { sinceEpic: 0, sinceLegendary: 0, total: 0 };
+    return g[banner];
+  }
+  // pulls left until the next guaranteed Epic+ / Legendary on a banner (1 = the next pull)
+  pityLeft(banner = 'leader') {
+    const b = this.bannerState(banner);
+    return { epic: GACHA.pityEpic - b.sinceEpic, legendary: GACHA.pityLegendary - b.sinceLegendary };
+  }
+  rollRarity(banner = 'leader') {
+    const g = this.bannerState(banner);
     const r = this.rng();
     if (g.sinceLegendary + 1 >= GACHA.pityLegendary) return { rarity: 'legendary', pity: 'legendary' };
     if (g.sinceEpic + 1 >= GACHA.pityEpic) {
@@ -1334,19 +1352,20 @@ class Store extends Emitter {
     return { rarity: 'common', pity: null };
   }
 
-  pullOne() {
-    const g = this.state.gacha;
-    let { rarity, pity } = this.rollRarity();
-    g.total += 1;
-    g.sinceEpic = rarity === 'epic' || rarity === 'legendary' ? 0 : g.sinceEpic + 1;
-    g.sinceLegendary = rarity === 'legendary' ? 0 : g.sinceLegendary + 1;
-    let isLeader = this.rng() < GACHA.leaderChance;
-    let pool = (isLeader ? LEADER_IDS.filter((id) => LEADERS[id].rarity === rarity) : GEAR_IDS.filter((id) => GEAR[id].rarity === rarity));
+  pullOne(banner = 'leader') {
+    if (!GACHA.banners[banner]) banner = 'leader';
+    const g = this.state.gacha, b = this.bannerState(banner);
+    let { rarity, pity } = this.rollRarity(banner);
+    g.total += 1; b.total += 1;
+    b.sinceEpic = rarity === 'epic' || rarity === 'legendary' ? 0 : b.sinceEpic + 1;
+    b.sinceLegendary = rarity === 'legendary' ? 0 : b.sinceLegendary + 1;
+    const isLeader = banner === 'leader';
+    const pool = isLeader ? LEADER_IDS.filter((id) => LEADERS[id].rarity === rarity) : GEAR_IDS.filter((id) => GEAR[id].rarity === rarity);
     let id = pool[Math.floor(this.rng() * pool.length) % pool.length];
-    // stage 13: the first recruit during onboarding is always the tutorial leader (Kael)
-    const forced = this.tutorialActive() && g.total === 1 && !this.state.leaders[TUTORIAL.firstPull] ? TUTORIAL.firstPull : null;
-    if (forced) { isLeader = true; id = forced; rarity = LEADERS[forced].rarity; g.sinceEpic = 0; g.sinceLegendary = 0; }
-    const res = { id, kind: isLeader ? 'leader' : 'gear', rarity, pity, at: Date.now() };
+    // stage 13: the first Beacon Call recruit during onboarding is always the tutorial leader (Kael)
+    const forced = isLeader && this.tutorialActive() && b.total === 1 && !this.state.leaders[TUTORIAL.firstPull] ? TUTORIAL.firstPull : null;
+    if (forced) { id = forced; rarity = LEADERS[forced].rarity; b.sinceEpic = 0; b.sinceLegendary = 0; }
+    const res = { id, kind: isLeader ? 'leader' : 'gear', banner, rarity, pity, at: Date.now() };
     if (isLeader) {
       const owned = this.state.leaders[id];
       if (!owned) { this.state.leaders[id] = { stars: 1 }; res.result = 'new'; }
@@ -1362,17 +1381,19 @@ class Store extends Emitter {
     return res;
   }
 
-  pull(n) {
+  // n = 1 or 10; banner = 'leader' (Beacon Call) or 'gear' (Armory Forge)
+  pull(n, banner = 'leader') {
     const cost = this.pullCost(n);
     if (n !== 1 && n !== 10) return { ok: false, reason: 'Pull x1 or x10' };
+    if (!GACHA.banners[banner]) return { ok: false, reason: 'Unknown banner' };
     if (this.state.resources.cores < cost) return { ok: false, reason: `Need ${cost} Beacon ${cost === 1 ? 'Core' : 'Cores'}` };
     this.state.resources.cores -= cost;
     const results = [];
-    for (let i = 0; i < n; i++) results.push(this.pullOne());
+    for (let i = 0; i < n; i++) results.push(this.pullOne(banner));
     this.save();
     this.emit('pull', results);
     this.emit('change');
-    return { ok: true, results, cost };
+    return { ok: true, results, cost, banner };
   }
 
   // =================================================================== STAGE 3 ==

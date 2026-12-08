@@ -355,7 +355,14 @@ export const GACHA = {
   rates: { common: 0.60, rare: 0.28, epic: 0.10, legendary: 0.02 },
   pityEpic: 10,        // an Epic or better is guaranteed within this many pulls
   pityLegendary: 60,   // a Legendary is guaranteed within this many pulls
-  leaderChance: 0.4,   // share of pulls that are leaders (rest is gear)
+  // Two separate gachas (preview/armory-gacha): Beacon Call pulls only leaders, Armory Forge only gear.
+  // Same rates, costs and pity thresholds on both; each banner keeps its own pity counters.
+  banners: {
+    leader: { id: 'leader', name: 'Beacon Call', sub: 'Recruitment Terminal', kind: 'leader' },
+    gear: { id: 'gear', name: 'Armory Forge', sub: 'Forge Vault · Armor & Weapons', kind: 'gear' },
+  },
+  // Featured spotlight per banner (display only, no rate-up). Swap the ids here.
+  featured: { leader: 'kael', gear: 'dawnforgedAegis' },
   maxStars: 5,
   starBonus: 0.25,     // each extra star adds +25% of the leader's base buff
   historySize: 50,

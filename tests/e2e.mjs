@@ -412,7 +412,7 @@ async function runStage2(url, label, takeShots) {
     });
     await page.reload({ waitUntil: 'domcontentloaded' }); await ready();
     m = await state();
-    check('v3 save migrates to v13: Shards 777 stay, +10 Cores, lanes/leaders/gear/pity kept', m.version === 17 && Math.floor(m.resources.shards) === 777 && m.resources.cores === 10 && m.training.sentinel.count === 2 && m.leaders.jax.stars === 2 && m.gear.arcRifle === 1 && m.gacha.sinceLegendary === 30 && m.claims.beacon.length === 0 && m.daily.lastDay === null, JSON.stringify(m.resources));
+    check('v3 save migrates to v13: Shards 777 stay, +10 Cores, lanes/leaders/gear/pity kept', m.version === 17 && Math.floor(m.resources.shards) === 777 && m.resources.cores === 10 && m.training.sentinel.count === 2 && m.leaders.jax.stars === 2 && m.gear.arcRifle === 1 && m.gacha.leader.sinceLegendary === 30 && m.gacha.gear.sinceLegendary === 30 && m.gacha.leader.sinceEpic === 4 && m.gacha.gear.sinceEpic === 4 && m.gacha.total === 30 && m.claims.beacon.length === 0 && m.daily.lastDay === null, JSON.stringify(m.resources));
     check('v3 migration keeps a backup of the v3 save', await ev(() => JSON.parse(localStorage.getItem('brokenDawn.save.v1.backup-v3') || '{}').version === 3));
     check('migration grants Cores only once (reload keeps 10)', await (async () => { await ev(() => __BD.store.save()); await page.reload({ waitUntil: 'domcontentloaded' }); await ready(); return (await state()).resources.cores === 10; })());
 
@@ -613,7 +613,7 @@ async function runStage2(url, label, takeShots) {
     // rarity distribution over many seeded pulls (pity included)
     const dist = await ev(() => {
       const st = __BD.store; const snap = JSON.stringify(st.state);
-      st.state.gacha = { sinceEpic: 0, sinceLegendary: 0, total: 0, history: [] };
+      st.state.gacha = { total: 0, history: [], leader: { sinceEpic: 0, sinceLegendary: 0, total: 0 }, gear: { sinceEpic: 0, sinceLegendary: 0, total: 0 } };
       st.setSeed(12345);
       const n = 20000, c = { common: 0, rare: 0, epic: 0, legendary: 0 };
       let maxEpicGap = 0, maxLegGap = 0, ge = 0, gl = 0;
@@ -632,7 +632,7 @@ async function runStage2(url, label, takeShots) {
     // worst-case luck: rng always 0.999 -> pity must kick in exactly
     const pity = await ev(() => {
       const st = __BD.store; const snap = JSON.stringify(st.state);
-      st.state.gacha = { sinceEpic: 0, sinceLegendary: 0, total: 0, history: [] };
+      st.state.gacha = { total: 0, history: [], leader: { sinceEpic: 0, sinceLegendary: 0, total: 0 }, gear: { sinceEpic: 0, sinceLegendary: 0, total: 0 } };
       st.rng = () => 0.999;
       const out = []; for (let i = 0; i < 60; i++) out.push(st.pullOne().rarity);
       st.state = JSON.parse(snap); st.setSeed(null);
@@ -641,10 +641,91 @@ async function runStage2(url, label, takeShots) {
     const epicAt = pity.map((r, i) => (r === 'epic' || r === 'legendary' ? i + 1 : 0)).filter(Boolean);
     check('pity: Epic+ on pulls 10, 20, ... with worst luck', JSON.stringify(epicAt.slice(0, 5)) === '[10,20,30,40,50]', JSON.stringify(epicAt));
     check('pity: Legendary on pull 60 with worst luck', pity[59] === 'legendary' && !pity.slice(0, 59).includes('legendary'));
+    // --- 5a. Split gacha (preview/armory-gacha): two pools, separate pity, tabs + swipe
+    const pools = await ev(() => {
+      const st = __BD.store; const snap = JSON.stringify(st.state);
+      st.state.gacha = { total: 0, history: [], leader: { sinceEpic: 0, sinceLegendary: 0, total: 0 }, gear: { sinceEpic: 0, sinceLegendary: 0, total: 0 } };
+      st.setSeed(99);
+      const kinds = { leader: new Set(), gear: new Set() }, ids = { leader: new Set(), gear: new Set() };
+      for (let i = 0; i < 400; i++) { const r = st.pullOne('leader'); kinds.leader.add(r.kind); ids.leader.add(r.id); }
+      const afterL = JSON.stringify(st.state.gacha.gear);
+      for (let i = 0; i < 400; i++) { const r = st.pullOne('gear'); kinds.gear.add(r.kind); ids.gear.add(r.id); }
+      // separate pity: worst luck on Beacon Call must not move Armory Forge's counters
+      st.state.gacha.leader = { sinceEpic: 0, sinceLegendary: 0, total: 0 }; st.state.gacha.gear = { sinceEpic: 0, sinceLegendary: 0, total: 0 };
+      st.rng = () => 0.999;
+      const lr = []; for (let i = 0; i < 9; i++) lr.push(st.pullOne('leader').rarity);
+      const mid = { l: { ...st.state.gacha.leader }, g: { ...st.state.gacha.gear }, left: st.pityLeft('leader'), leftG: st.pityLeft('gear') };
+      const tenth = st.pullOne('leader');
+      const g1 = st.pullOne('gear');
+      const out = { kinds: { leader: [...kinds.leader], gear: [...kinds.gear] }, nL: ids.leader.size, nG: ids.gear.size, afterL, lr, mid, tenth: [tenth.rarity, tenth.pity, tenth.banner], g1: [g1.rarity, g1.banner], gAfter: { ...st.state.gacha.gear } };
+      st.state = JSON.parse(snap); st.setSeed(null);
+      return out;
+    });
+    check('Beacon Call only gives leaders, Armory Forge only gear (400 seeded pulls each, every item reachable)', JSON.stringify(pools.kinds) === '{"leader":["leader"],"gear":["gear"]}' && pools.nL === 11 && pools.nG === 9, JSON.stringify(pools.kinds) + ` ${pools.nL}/${pools.nG}`);
+    check('Beacon Call pulls do not touch Armory Forge pity', pools.afterL === JSON.stringify({ sinceEpic: 0, sinceLegendary: 0, total: 0 }) && pools.mid.g.sinceEpic === 0 && pools.mid.leftG.epic === 10 && pools.mid.leftG.legendary === 60);
+    check('separate pity: 9 dry leader pulls -> Epic+ in 1, Legendary in 51; pull 10 is a pity Epic+, gear pull 1 still normal', pools.mid.l.sinceEpic === 9 && pools.mid.left.epic === 1 && pools.mid.left.legendary === 51 && ['epic', 'legendary'].includes(pools.tenth[0]) && pools.tenth[1] === 'epic' && pools.tenth[2] === 'leader' && pools.g1[0] === 'common' && pools.g1[1] === 'gear' && pools.gAfter.sinceEpic === 1, JSON.stringify(pools.mid) + JSON.stringify(pools.tenth) + JSON.stringify(pools.g1));
+    // old shared-pity save shape migrates into both banners
+    const migOut = await ev(() => { const raw = JSON.parse(JSON.stringify(__BD.store.state)); raw.gacha = { sinceEpic: 6, sinceLegendary: 41, total: 47, history: [] }; return __BD.store.sanitizeRaw(raw).gacha; });
+    check('shared-pity save -> both banners keep 6/41 progress, total kept', migOut.leader.sinceEpic === 6 && migOut.gear.sinceEpic === 6 && migOut.leader.sinceLegendary === 41 && migOut.gear.sinceLegendary === 41 && migOut.total === 47, JSON.stringify(migOut));
+    // UI: two tabs, pity lines, odds link, featured, swipe (mouse + touch), taps/button presses don't switch
+    await ev(() => { __BD.store.state.resources.cores = 15; __BD.ui().screenState.gachaBanner = 'leader'; __BD.ui().closeModal(true); __BD.ui().openScreen('armory', { armoryTab: 'recruit' }); }); await sleep(300);
+    const bannerNow = () => ev(() => __BD.ui().screenState.gachaBanner);
+    const uiInfo = () => ev(() => { const t = []; const w = (o) => { if (o.pityLine) t.push([o.pityLine, o.text]); (o.list ?? []).forEach(w); }; w(__BD.ui().screen.container); return t; });
+    const lines0 = await uiInfo();
+    const lp = await ev(() => __BD.store.pityLeft('leader'));
+    check('Beacon Call shows a pity line under each pull button (real thresholds)', lines0.length === 2 && lines0.some(([k, v]) => k === 'leader:epic' && v === `Epic+ guaranteed in ${lp.epic} pull${lp.epic === 1 ? '' : 's'}`) && lines0.some(([k, v]) => k === 'leader:legendary' && /^Legendary guaranteed in \d+ pulls?$/.test(v)), JSON.stringify(lines0));
+    check('both pull buttons show their Beacon Core cost; odds link + peek present', await ev(() => { const L = __BD.controls().map((c) => c.label); return L.includes('Pull x1  ·  1 Core') && L.includes('Pull x10  ·  10 Cores') && L.includes('odds-leader') && L.includes('banner-peek-gear') && L.includes('Beacon Call') && L.includes('Armory Forge'); }));
+    await click('Armory Forge', { kind: 'tab', wait: 400 });
+    check('tab switches to Armory Forge', (await bannerNow()) === 'gear' && (await ev(() => __BD.controls().some((c) => c.label === 'odds-gear'))));
+    await click('odds-gear', { kind: 'zone', wait: 500 });
+    check('odds link opens the Armory Forge odds', await ev(() => { const t = []; const w = (o) => { if (o.text !== undefined) t.push(o.text); (o.list ?? []).forEach(w); }; w(__BD.ui().modal); return t.includes('Armory Forge · Odds') && t.some((x) => /Legendary  2%/.test(x)); }));
+    await ev(() => __BD.ui().closeModal(true)); await sleep(200);
+    await click('Beacon Call', { kind: 'tab', wait: 400 });
+    check('tab switches back to Beacon Call', (await bannerNow()) === 'leader');
+    const hero = async () => ev(() => { const b = __BD.ui().gachaSwipe.bounds(); return __BD.gameToPage(b.x + b.width / 2, b.y + 150); });
+    const mdrag = async (x0, y0, x1, y1) => { await page.mouse.move(x0, y0); await page.mouse.down(); for (let k = 1; k <= 8; k++) { await page.mouse.move(x0 + (x1 - x0) * k / 8, y0 + (y1 - y0) * k / 8); await sleep(16); } await page.mouse.up(); await sleep(450); };
+    let h = await hero();
+    await mdrag(h.x + 100, h.y, h.x - 100, h.y + 6);
+    check('mouse drag left on the banner switches to Armory Forge', (await bannerNow()) === 'gear');
+    h = await hero();
+    await mdrag(h.x - 100, h.y, h.x + 100, h.y - 4);
+    check('mouse drag right switches back to Beacon Call', (await bannerNow()) === 'leader');
+    const cdp2 = await ctx.newCDPSession(page);
+    const tdrag = async (x0, y0, x1, y1) => {
+      await cdp2.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] });
+      for (let k = 1; k <= 8; k++) { await cdp2.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (x1 - x0) * k / 8, y: y0 + (y1 - y0) * k / 8 }] }); await sleep(16); }
+      await cdp2.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(450);
+    };
+    h = await hero();
+    await tdrag(h.x + 100, h.y, h.x - 100, h.y);
+    check('touch swipe left switches to Armory Forge', (await bannerNow()) === 'gear');
+    h = await hero();
+    await tdrag(h.x - 100, h.y, h.x + 100, h.y);
+    check('touch swipe right switches back to Beacon Call', (await bannerNow()) === 'leader');
+    h = await hero();
+    await page.mouse.click(h.x, h.y); await sleep(350);
+    await tdrag(h.x, h.y, h.x + 4, h.y + 2);
+    check('a tap or tiny drag on the banner does not switch', (await bannerNow()) === 'leader');
+    await ev(() => { __BD.store.state.resources.cores = 0; }); await refresh();
+    const pb1 = await ctl('Pull x1  ·  1 Core', { kind: 'button' }) ?? (await ev(() => __BD.controls().find((c) => c.label === 'Pull x1  ·  1 Core')));
+    const c0 = await ev(() => __BD.store.state.gacha.total);
+    await mdrag(pb1.x + 60, pb1.y, pb1.x - 120, pb1.y);
+    check('a drag that starts on a pull button is not a swipe (and pulls nothing)', (await bannerNow()) === 'leader' && (await ev(() => __BD.store.state.gacha.total)) === c0);
+    await ev(() => { __BD.store.state.resources.cores = 2; }); await refresh();
+    await click('Pull x1  ·  1 Core', { wait: 400 });
+    check('a pull-button press pulls from Beacon Call and does not switch', (await bannerNow()) === 'leader' && (await ev(() => __BD.store.state.gacha.history[0].banner)) === 'leader' && (await ev(() => __BD.store.state.resources.cores)) === 1);
+    await ev(() => __BD.ui().closeReveal?.()); await sleep(300);
+    const dupG = await ev(() => { const st = __BD.store; st.state.resources.cores = 1; st.state.gear.scrapPlating = 1; st.rng = () => 0.5; const r = st.pull(1, 'gear'); st.setSeed(null); return [r.ok, r.banner, r.results[0].kind, r.results[0].result]; });
+    check('Armory Forge pull is gear and keeps the existing dupe behavior', dupG[0] && dupG[1] === 'gear' && dupG[2] === 'gear' && ['new', 'gear'].includes(dupG[3]), JSON.stringify(dupG));
+    await ev(() => { __BD.ui().screenState.gachaBanner = 'gear'; __BD.ui().renderScreen(); }); await sleep(200);
+    check('featured spotlight: Dawnforged Aegis on Armory Forge, shown once', await ev(() => { const t = []; const w = (o) => { if (o.text !== undefined) t.push(o.text); (o.list ?? []).forEach(w); }; w(__BD.ui().screen.container); return t.includes('FEATURED') && t.filter((x) => x === 'Dawnforged Aegis').length === 1; }));
+    await ev(() => { __BD.ui().screenState.gachaBanner = 'leader'; __BD.ui().renderScreen(); }); await sleep(200);
+    check('featured spotlight: Kael on Beacon Call', await ev(() => { const t = []; const w = (o) => { if (o.text !== undefined) t.push(o.text); (o.list ?? []).forEach(w); }; w(__BD.ui().screen.container); return t.includes('FEATURED') && t.includes('Kael'); }));
+    await ev(() => { __BD.store.state.resources.shards = 50; __BD.ui().closeScreen(); }); await sleep(200);
     // duplicates: new -> star-up -> shards at max stars
     const dup = await ev(() => {
-      const st = __BD.store; const seq = [0.001, 0.1, 0.1]; let i = 0;
-      st.rng = () => seq[i++ % 3];
+      const st = __BD.store; const seq = [0.001, 0.1]; let i = 0; // rarity roll, then pool pick (Beacon Call has no leader/gear roll)
+      st.rng = () => seq[i++ % 2];
       delete st.state.leaders.kael;
       const a = st.pullOne(); const b = st.pullOne();
       st.state.leaders.kael.stars = 5;

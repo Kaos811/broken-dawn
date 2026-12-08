@@ -9,12 +9,12 @@ import { statLine, priceTag, sectionHeader, tile } from '../ui/kit.js';
 import { installScrolling, scrollify } from '../ui/scroll.js';
 import { renderTroops } from '../ui/screens/troops.js';
 import { renderSquads } from '../ui/screens/squads.js';
-import { renderArmory, resultTag, drawCoreIcon } from '../ui/screens/armory.js';
+import { renderArmory, resultTag, dupNote, drawCoreIcon } from '../ui/screens/armory.js';
 import { gearTexture, leaderBig } from '../art/portraits.js';
 import { RARITY, LEADERS, GEAR, CORES, INFIRMARY, STAMINA, CREATURES, SQUADS as SQ } from '../config.js';
 import { renderInfirmary } from '../ui/screens/infirmary.js';
 import { renderArchive } from '../ui/screens/archive.js';
-import { RESEARCH } from '../config.js';
+import { RESEARCH, GACHA } from '../config.js';
 import { createWorldHud, openReport, openReports, confirmTeleport } from '../ui/world.js';
 import { createRightColumn, refreshRightColumn, openMissions, openEvents, openExchange, coreRewardLines } from '../ui/stage8.js';
 import { showLoot } from '../ui/loot.js';
@@ -146,6 +146,15 @@ export default class UIScene extends Phaser.Scene {
   openWorldPreview() {
     if (typeof location === 'undefined') return;
     const q = new URLSearchParams(location.search);
+    // ?tutorialtest=1&preview=armory (test slot only): skip onboarding, top up to 30 Beacon Cores
+    // and open the Recruitment banners, so a preview link lands on Beacon Call / Armory Forge.
+    if (q.get('preview') === 'armory' && store.tutorialTest) {
+      if (!store.state.tutorial.done) store.skipTutorial();
+      if (store.state.resources.cores < 30) store.state.resources.cores = 30;
+      store.save();
+      this.openScreen('armory', { armoryTab: 'recruit', gachaBanner: q.get('banner') === 'gear' ? 'gear' : 'leader' });
+      return;
+    }
     const preview = q.get('preview') === 'world';
     if (!preview && q.get('tab') !== 'world') return;
     if (preview && !store.state.tutorial.done) store.skipTutorial();
@@ -1023,11 +1032,12 @@ export default class UIScene extends Phaser.Scene {
     const rays = this.add.image(W / 2, H / 2 - 40, 'glow').setBlendMode('ADD').setScale(4).setAlpha(0.35);
     c.add(rays);
     const best = results.reduce((b, r) => Math.max(b, ['common', 'rare', 'epic', 'legendary'].indexOf(r.rarity)), 0);
-    const bannerImg = this.add.image(W / 2, 150, 'banner-beacon-call').setAlpha(0.35); bannerImg.setDisplaySize(W, W * 320 / 720); c.add(bannerImg);
+    const bannerImg = this.add.image(W / 2, 150, results[0]?.banner === 'gear' && this.textures.exists('ob-chest-open') ? 'ob-chest-open' : 'banner-beacon-call').setAlpha(0.35); if (results[0]?.banner === 'gear') bannerImg.setScale(300 / bannerImg.height).setTint(0x8ff8f2); else bannerImg.setDisplaySize(W, W * 320 / 720); c.add(bannerImg);
     const rg = this.add.graphics(); c.add(rg);
     for (let k = 0; k < 5; k++) rg.lineStyle(2, SKIN.gold, 0.8 - k * 0.15).lineBetween(W / 2 - 200 - (k + 1) * 30, 186, W / 2 - 200 - k * 30, 186).lineBetween(W / 2 + 200 + k * 30, 186, W / 2 + 200 + (k + 1) * 30, 186);
     diamond(rg, W / 2 - 200, 186, 6); diamond(rg, W / 2 + 200, 186, 6);
-    c.add(text(this, W / 2, 150, results.length > 1 ? 'RECRUITMENT  ·  x10' : 'RECRUITMENT', 34, '#ffd27f', { fontStyle: 'bold', letterSpacing: 4, stroke: '#2e1e06', strokeThickness: 6 }).setOrigin(0.5));
+    const bname = (GACHA.banners[results[0]?.banner] ?? GACHA.banners.leader).name.toUpperCase();
+    c.add(text(this, W / 2, 150, results.length > 1 ? `${bname}  ·  x10` : bname, 34, '#ffd27f', { fontStyle: 'bold', letterSpacing: 4, stroke: '#2e1e06', strokeThickness: 6 }).setOrigin(0.5));
     const single = results.length === 1;
     const CW = single ? 300 : 128, CH = single ? 445 : 190, cols = single ? 1 : 5;
     const rowsN = Math.ceil(results.length / cols);
@@ -1055,7 +1065,7 @@ export default class UIScene extends Phaser.Scene {
       const name = text(this, 0, CH / 2 - CH * 0.25, (LEADERS[r.id] ?? GEAR[r.id]).name, fs, R.hex, { fontStyle: 'bold', align: 'center', wordWrap: { width: CW - 8 } }).setOrigin(0.5, 0);
       const rar = text(this, 0, CH / 2 - (single ? 40 : 22), R.name.toUpperCase(), single ? 20 : 12, R.hex, { letterSpacing: 2 }).setOrigin(0.5, 0);
       front.add([fg, art, name, rar]);
-      const tag = text(this, 0, CH / 2 + 10, `${resultTag(r)}${r.kind === 'gear' ? `  ${GEAR[r.id].slot}` : ''}`, single ? 26 : 16, r.result === 'new' ? PALETTE.textGold : PALETTE.textCyan, { fontStyle: 'bold' }).setOrigin(0.5, 0).setAlpha(0);
+      const tag = text(this, 0, CH / 2 + 10, `${dupNote(r)}${r.kind === 'gear' && r.result === 'new' ? `  ${GEAR[r.id].slot}` : ''}`, single ? 26 : 16, r.result === 'new' ? PALETTE.textGold : PALETTE.textCyan, { fontStyle: 'bold' }).setOrigin(0.5, 0).setAlpha(0);
       const pityTag = r.pity ? text(this, 0, CH / 2 + (single ? 44 : 32), 'PITY', single ? 18 : 12, '#c58aff', { letterSpacing: 2 }).setOrigin(0.5, 0).setAlpha(0) : null;
       holder.add([glow, back, front, tag, ...(pityTag ? [pityTag] : [])]);
       holder.setScale(0.6).setAlpha(0);

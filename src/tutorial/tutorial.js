@@ -293,12 +293,12 @@ export const STEPS = [
   {
     id: 'recruit', face: 'excited', title: 'Recruit a leader',
     body: 'Beacon Cores recruit leaders, who boost a squad. Open the Armory and Pull x1, it is on me.',
-    enter: (ui) => { if (store.state.resources.cores < 1) store.state.resources.cores = 1; clearIdleSheets(ui, { screen: 'armory' }); },
+    enter: (ui) => { if (store.state.resources.cores < 1) store.state.resources.cores = 1; if (ui.screenState) { ui.screenState.armoryTab = 'recruit'; ui.screenState.gachaBanner = 'leader'; } clearIdleSheets(ui, { screen: 'armory' }); },
     done: (ui) => !!store.state.leaders[TUTORIAL.firstPull] && !ui.reveal,
     target: (ui) => {
       if (ui.reveal) return null;
       if (ui.screen?.id !== 'armory') return tab(ui, 'armory');
-      return present(ui, findButton(ui, (o) => /^Pull x1/.test(label(o)) && o.isEnabled()) ?? findButton(ui, (o) => /^Pull x1/.test(label(o))) ?? findButton(ui, (o) => o.tabLabel === 'Recruit'));
+      return present(ui, findButton(ui, (o) => /^Pull x1 /.test(label(o)) && o.banner !== 'gear' && o.isEnabled()) ?? findButton(ui, (o) => /^Pull x1 /.test(label(o)) && o.banner !== 'gear') ?? (ui.screenState.gachaBanner === 'gear' ? findButton(ui, (o) => o.tabLabel === 'Beacon Call') : null) ?? findButton(ui, (o) => o.tabLabel === 'Recruit'));
     },
     after: (ui) => {
       const L = LEADERS[TUTORIAL.firstPull];

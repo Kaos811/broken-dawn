@@ -1,9 +1,10 @@
 import { PALETTE, GACHA, RARITY, RARITIES, LEADERS, LEADER_IDS, GEAR, GEAR_IDS, TROOP_CLASSES, SQUADS, TROOPS, CORES, UPGRADES } from '../../config.js';
 import { store } from '../../state/store.js';
-import { text, button, fmt } from '../widgets.js';
+import { text, button, fmt, TITLE_FONT } from '../widgets.js';
+import { audio } from '../../audio/audio.js';
 import { gearTexture, leaderBig } from '../../art/portraits.js';
 import { header, tabRow, card, tapZone, fmtBuff, fmtGearBuff, itemName, sectionHeader, tile } from './common.js';
-import { SKIN, drawFrame, diamond, lerpC, glyph } from '../skin.js';
+import { SKIN, drawFrame, drawBar, diamond, lerpC, glyph } from '../skin.js';
 
 export function renderArmory(ui, c, a, api, st) {
   const sub = header(ui, c, a, 'ARMORY', '', PALETTE.gold, { art: 'art-armory' });
@@ -13,62 +14,258 @@ export function renderArmory(ui, c, a, api, st) {
   tabRow(ui, c, 16, a.y + 78, 688, 70, [
     { id: 'leaders', label: 'Leaders', sub: `${nLeaders}/${LEADER_IDS.length}` },
     { id: 'gear', label: 'Gear', sub: `${nGear} items` },
-    { id: 'recruit', label: 'Recruitment', sub: `${GACHA.costX1} Core per pull` },
+    { id: 'recruit', label: 'Recruitment', sub: 'Beacon Call · Armory Forge' },
   ], st.armoryTab, (id) => { st.armoryTab = id; api.rerender(); });
   const y0 = a.y + 162;
   ({ leaders: renderLeaders, gear: renderGear, recruit: renderRecruit })[st.armoryTab](ui, c, a, api, st, y0);
 }
 
 // ------------------------------------------------------------ recruitment --
+// preview/armory-gacha: two separate gachas. Beacon Call (leaders) and Armory Forge (gear), one
+// full banner at a time; the tabs on top or a horizontal swipe on the banner switch between them.
+export const BANNER_IDS = ['leader', 'gear'];
+const SWIPE_MIN = 80; // game px of horizontal travel before a drag counts as a swipe
+
+// Painted art fitted whole inside a tile frame (no cropping), with padding.
+function fitTile(ui, c, key, x, y, w, h, { rim, dim = false, tag = null, tagColor, pad = 8, bg = null } = {}) {
+  const t = tile(ui, c, null, x, y, w, h, { rim, dim, tag, tagColor, bg });
+  if (!key || !ui.textures.exists(key)) return t;
+  const img = ui.add.image(x + w / 2, y + h / 2, key);
+  img.setScale(Math.min((w - pad * 2) / img.width, (h - pad * 2) / img.height));
+  if (dim) img.setTint(0x323a46).setAlpha(0.8);
+  c.addAt(img, c.getIndex(t.fg));
+  t.img = img;
+  return t;
+}
+
+// the armor + weapon on display in the forge: the best of each slot that is not the featured item
+function forgeDisplay() {
+  const f = GACHA.featured.gear;
+  const best = (slot) => GEAR_IDS.filter((id) => GEAR[id].slot === slot && id !== f)
+    .sort((x, y) => RARITIES.indexOf(GEAR[y].rarity) - RARITIES.indexOf(GEAR[x].rarity))[0];
+  return { weapon: best('weapon'), armor: best('armor') };
+}
+
+function sceneLeader(ui, c, x, y, w, h) {
+  const bg = ui.add.graphics(); c.add(bg);
+  bg.fillStyle(0x05070a, 1).fillRect(x, y, w, h);
+  const ban = ui.add.image(x + w / 2, y + h / 2, 'banner-beacon-call');
+  ban.setScale(Math.min(w / ban.width, h / ban.height)); c.add(ban);
+  const fx = ui.add.graphics(); c.add(fx);
+  // holo-terminal wash + scanlines + panel seams (the in-world terminal feel)
+  fx.fillGradientStyle(0x1fb5b0, 0x1fb5b0, 0x05070a, 0x05070a, 0.16, 0.16, 0.3, 0.3).fillRect(x, y, w, h);
+  for (let yy = y + 2; yy < y + h; yy += 4) fx.lineStyle(1, 0x000000, 0.16).lineBetween(x, yy, x + w, yy);
+  for (let xx = x + 76; xx < x + w; xx += 116) fx.lineStyle(2, 0xffffff, 0.035).lineBetween(xx, y, xx, y + h);
+  fx.fillGradientStyle(0x05070a, 0x05070a, 0x05070a, 0x05070a, 0.7, 0.7, 0, 0).fillRect(x, y, w, 96);
+  const glow = ui.add.image(x + w * 0.5, y + h * 0.5, 'glow').setBlendMode('ADD').setScale(1.0).setAlpha(0.45); c.add(glow);
+  glow.once('destroy', () => ui.tweens.killTweensOf(glow));
+  ui.tweens.add({ targets: glow, scale: 1.25, alpha: 0.7, duration: 1500, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  liveChip(ui, c, x + 12, y + 12, 'LIVE');
+}
+
+function sceneGear(ui, c, x, y, w, h) {
+  const bg = ui.add.graphics(); c.add(bg);
+  bg.fillStyle(0x05070a, 1).fillRect(x, y, w, h);
+  if (ui.textures.exists('art-ground')) {
+    const floor = ui.add.tileSprite(x, y, w, h, 'art-ground').setOrigin(0, 0).setTileScale(0.55).setTint(0x5d6c78);
+    c.add(floor);
+  }
+  const fx = ui.add.graphics(); c.add(fx);
+  fx.fillGradientStyle(0x05070a, 0x05070a, 0x05070a, 0x05070a, 0.85, 0.85, 0.25, 0.25).fillRect(x, y, w, h * 0.55);
+  fx.fillGradientStyle(0x05070a, 0x05070a, 0x05070a, 0x05070a, 0.25, 0.25, 0.8, 0.8).fillRect(x, y + h * 0.55, w, h * 0.45);
+  fx.fillGradientStyle(0x05070a, 0x05070a, 0x05070a, 0x05070a, 0.7, 0, 0.7, 0).fillRect(x, y, 90, h);
+  fx.fillGradientStyle(0x05070a, 0x05070a, 0x05070a, 0x05070a, 0, 0.7, 0, 0.7).fillRect(x + w - 90, y, 90, h);
+  const cx = x + w / 2;
+  const pad = ui.add.image(cx, y + h - 40, 'glow-white').setTint(0x38d8ff).setBlendMode('ADD').setScale(2.3, 0.62).setAlpha(0.7); c.add(pad);
+  const beam = ui.add.image(cx, y + h * 0.55, 'glow-white').setTint(0x38d8ff).setBlendMode('ADD').setScale(1.4).setAlpha(0.22); c.add(beam);
+  beam.once('destroy', () => ui.tweens.killTweensOf(beam));
+  ui.tweens.add({ targets: beam, alpha: 0.38, scale: 1.6, duration: 1600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  const { weapon, armor } = forgeDisplay();
+  const show = (id, px, py, tw, ang) => {
+    const key = ui.textures.exists(`gearart-${id}`) ? `gearart-${id}` : gearTexture(id);
+    const halo = ui.add.image(px, py, 'glow-white').setTint(0x3ff0ff).setBlendMode('ADD').setScale(0.75).setAlpha(0.35); c.add(halo);
+    const im = ui.add.image(px, py, key); im.setScale(tw / Math.max(im.width, im.height)).setAngle(ang); c.add(im);
+  };
+  if (weapon) show(weapon, x + 118, y + h * 0.6, 170, -18);
+  if (armor) show(armor, x + w - 118, y + h * 0.58, 150, 0);
+  if (ui.textures.exists('ob-chest-open')) {
+    const ch = ui.add.image(cx, y + h - 22, 'ob-chest-open').setOrigin(0.5, 1);
+    ch.setScale((h - 110) / ch.height); c.add(ch);
+  }
+  liveChip(ui, c, x + 12, y + 12, 'ONLINE');
+}
+
+function liveChip(ui, c, x, y, label) {
+  const g = ui.add.graphics(); c.add(g);
+  const t = text(ui, x + 30, y + 15, label, 15, '#8ff8f2', { fontStyle: 'bold', letterSpacing: 2 }).setOrigin(0, 0.5);
+  g.fillStyle(0x000000, 0.5).fillRoundedRect(x, y, t.width + 44, 30, 15).lineStyle(1.5, SKIN.teal, 0.6).strokeRoundedRect(x, y, t.width + 44, 30, 15);
+  g.fillStyle(0x4dff9a, 0.35).fillCircle(x + 16, y + 15, 9).fillStyle(0x4dff9a, 1).fillCircle(x + 16, y + 15, 5);
+  c.add(t);
+}
+
+export function openOdds(ui, api, bid) {
+  const B = GACHA.banners[bid], left = store.pityLeft(bid);
+  const ids = bid === 'leader' ? LEADER_IDS : GEAR_IDS, DEF = bid === 'leader' ? LEADERS : GEAR;
+  api.overlay({
+    title: `${B.name} · Odds`, h: 660,
+    build: (c, r) => {
+      let y = r.y + 80;
+      c.add(text(ui, r.x + 30, y, bid === 'leader' ? 'Every pull is a leader.' : 'Every pull is armor or a weapon.', 20, PALETTE.text, { fontStyle: 'bold' })); y += 40;
+      RARITIES.forEach((rar) => {
+        const R = RARITY[rar], pool = ids.filter((id) => DEF[id].rarity === rar);
+        const g = ui.add.graphics(); c.add(g); diamond(g, r.x + 40, y + 13, 9, R.color, 0xffffff);
+        c.add(text(ui, r.x + 60, y, `${R.name}  ${Math.round(GACHA.rates[rar] * 100)}%`, 21, R.hex, { fontStyle: 'bold' }));
+        c.add(text(ui, r.x + 260, y + 2, pool.map((id) => DEF[id].name).join(', ') || '-', 17, PALETTE.textDim, { wordWrap: { width: r.w - 290 } }));
+        y += pool.length > 3 ? 62 : 44;
+      });
+      y += 10;
+      c.add(text(ui, r.x + 30, y, 'PITY (this banner only)', 18, PALETTE.textGold, { fontStyle: 'bold', letterSpacing: 2 })); y += 34;
+      c.add(text(ui, r.x + 30, y, [
+        `• An Epic or better is guaranteed within ${GACHA.pityEpic} pulls. Next in ${left.epic}.`,
+        `• A Legendary is guaranteed within ${GACHA.pityLegendary} pulls. Next in ${left.legendary}.`,
+        `• Beacon Call and Armory Forge count pity separately.`,
+        bid === 'leader' ? `• Duplicate leaders add a ★ star (max ${GACHA.maxStars}★), then give Shards.` : '• Duplicate gear stacks as an extra copy, so more squads can equip it.',
+        `• Featured is a spotlight only. It does not raise its odds.`,
+      ].join('\n'), 18, PALETTE.text, { lineSpacing: 8, wordWrap: { width: r.w - 60 } }));
+    },
+  });
+}
+
 function renderRecruit(ui, c, a, api, st, y0) {
   const g = store.state.gacha;
-  // --- painted Beacon Call hero banner
-  const bx = 16, bw = 688, bh = 300;
+  const bid = BANNER_IDS.includes(st.gachaBanner) ? st.gachaBanner : 'leader';
+  st.gachaBanner = bid;
+  const isL = bid === 'leader', B = GACHA.banners[bid];
+  const other = isL ? 'gear' : 'leader';
+  const go = (id) => { if (!BANNER_IDS.includes(id) || id === st.gachaBanner) return; st.gachaBanner = id; audio.play('open'); api.rerender(); };
+  const nL = Object.keys(store.state.leaders).length, nG = GEAR_IDS.filter((id) => store.state.gear[id]).length;
+  tabRow(ui, c, 16, y0, 688, 66, [
+    { id: 'leader', label: 'Beacon Call', sub: `Leaders · ${nL}/${LEADER_IDS.length} recruited` },
+    { id: 'gear', label: 'Armory Forge', sub: `Gear · ${nG}/${GEAR_IDS.length} found` },
+  ], bid, go);
+
+  // --- banner card (the other banner peeks in at the side)
+  const hw = 640, hx = isL ? 16 : 64, hy = y0 + 84, hh = 840;
+  const px = isL ? hx + hw + 12 : 16, pw = 36;
+  const pg = ui.add.graphics(); c.add(pg);
+  drawFrame(pg, px, hy + 24, pw + 14, hh - 48, { cut: 8, studs: false, top: 0x10151c, bot: 0x07090d });
+  const pimg = ui.add.image(px + 25, hy + hh / 2, isL ? 'ob-chest-open' : 'banner-beacon-call');
+  if (pimg.width > 1) pimg.setScale(Math.min(150 / pimg.width, 220 / pimg.height)).setAlpha(0.28).setCrop(pimg.width / 2 - 34 / pimg.scaleX, 0, 68 / pimg.scaleX, pimg.height);
+  c.add(pimg);
+  c.add(text(ui, px + 25, hy + hh / 2, GACHA.banners[other].name.toUpperCase(), 22, '#ffd27f', { fontFamily: TITLE_FONT, fontStyle: 'bold', letterSpacing: 4, stroke: '#05070a', strokeThickness: 4 }).setOrigin(0.5).setAngle(isL ? -90 : 90).setAlpha(0.85));
+  tapZone(ui, c, px, hy + 24, pw + 14, hh - 48, () => go(other), `banner-peek-${other}`);
+
   const fr = ui.add.graphics(); c.add(fr);
-  drawFrame(fr, bx, y0, bw, bh, { cut: 14, studs: true });
-  const ban = ui.add.image(bx + bw / 2, y0 + 6, 'banner-beacon-call').setOrigin(0.5, 0);
-  ban.setScale((bw - 12) / ban.width);
-  ban.setCrop(0, 0, ban.width, (bh - 12) / ban.scaleY);
-  c.add(ban);
-  const glow = ui.add.image(bx + bw / 2, y0 + 168, 'glow').setBlendMode('ADD').setScale(1.1).setAlpha(0.55); c.add(glow);
-  glow.once('destroy', () => ui.tweens.killTweensOf(glow));
-  ui.tweens.add({ targets: glow, scale: 1.35, alpha: 0.85, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-  const rim = ui.add.graphics(); c.add(rim);
-  rim.lineStyle(2, SKIN.gold, 1).strokeRect(bx + 6, y0 + 6, bw - 12, bh - 12);
-  c.add(text(ui, bx + bw / 2, y0 + 20, 'BEACON CALL', 46, '#ffd27f', { fontStyle: 'bold', letterSpacing: 6, stroke: '#2e1e06', strokeThickness: 7 }).setOrigin(0.5, 0).setShadow(0, 4, '#000000', 8, true, true));
-  c.add(text(ui, bx + bw / 2, y0 + 88, 'Leaders · Armor · Weapons', 19, '#e8d6b0', { stroke: '#05070a', strokeThickness: 4 }).setOrigin(0.5, 0));
-  // odds strip
-  const og = ui.add.graphics(); c.add(og);
-  const oy = y0 + bh - 48;
-  og.fillStyle(0x05070a, 0.82).fillRoundedRect(bx + 40, oy, bw - 80, 36, 18).lineStyle(1.5, SKIN.goldDk, 1).strokeRoundedRect(bx + 40, oy, bw - 80, 36, 18);
-  const ow = (bw - 100) / RARITIES.length;
-  RARITIES.forEach((r, i) => {
-    const ox = bx + 50 + i * ow;
-    diamond(og, ox + 14, oy + 18, 8, RARITY[r].color, 0xffffff);
-    c.add(text(ui, ox + 28, oy + 18, `${RARITY[r].name} ${Math.round(GACHA.rates[r] * 100)}%`, 17, PALETTE.text, { fontStyle: 'bold' }).setOrigin(0, 0.5));
+  drawFrame(fr, hx, hy, hw, hh, { cut: 14, studs: true });
+  const sx = hx + 14, sw = hw - 28, sy = hy + 14, sh = 272;
+  (isL ? sceneLeader : sceneGear)(ui, c, sx, sy, sw, sh);
+  c.add(text(ui, sx + sw / 2, sy + 16, B.name.toUpperCase(), 44, '#ffd27f', { fontFamily: TITLE_FONT, fontStyle: 'bold', letterSpacing: 4, stroke: '#2e1e06', strokeThickness: 6 }).setOrigin(0.5, 0).setShadow(0, 4, '#000000', 8, true, true));
+  c.add(text(ui, sx + sw / 2, sy + 72, isL ? `${B.sub} · ${LEADER_IDS.length} leaders` : `${B.sub}`, 18, '#e8d6b0', { stroke: '#05070a', strokeThickness: 4 }).setOrigin(0.5, 0));
+  const lip = ui.add.graphics(); c.add(lip);
+  lip.fillGradientStyle(SKIN.goldHi, SKIN.goldHi, SKIN.goldDk, SKIN.goldDk, 1, 1, 1, 1).fillRect(sx, sy + sh, sw, 10);
+  for (let k = 0; k < 6; k++) { const xx = sx + 30 + k * ((sw - 60) / 5); lip.fillStyle(SKIN.goldDeep, 1).fillCircle(xx, sy + sh + 5, 4.5); lip.fillStyle(SKIN.goldHi, 1).fillCircle(xx, sy + sh + 5, 2.5); }
+
+  // --- featured spotlight (one config entry per banner: GACHA.featured)
+  const fid = GACHA.featured[bid], FD = isL ? LEADERS[fid] : GEAR[fid], FR = RARITY[FD.rarity];
+  const fy = sy + sh + 24;
+  const ownL = isL ? store.state.leaders[fid] : null, ownG = isL ? 0 : (store.state.gear[fid] ?? 0);
+  const owned = isL ? !!ownL : ownG > 0;
+  fitTile(ui, c, isL ? leaderBig(ui, fid) : gearTexture(fid), sx, fy, 124, 146, { rim: FR.color, pad: 8, tag: owned ? (isL ? `★${ownL.stars}` : `x${ownG}`) : null, bg: lerpC(FR.color, 0x10141b, 0.7) });
+  const tg = ui.add.graphics(); c.add(tg);
+  const ftag = text(ui, sx + 150, fy + 8, 'FEATURED', 15, '#2a1703', { fontStyle: 'bold', letterSpacing: 3 });
+  tg.fillGradientStyle(SKIN.goldHi, SKIN.goldHi, SKIN.goldMid, SKIN.goldMid, 1, 1, 1, 1).fillPoints([{ x: sx + 140, y: fy + 4 }, { x: sx + 150 + ftag.width + 16, y: fy + 4 }, { x: sx + 150 + ftag.width + 8, y: fy + 30 }, { x: sx + 132, y: fy + 30 }], true);
+  c.add(ftag);
+  c.add(text(ui, sx + 140, fy + 38, FD.name, 32, FR.hex, { fontStyle: 'bold' }));
+  c.add(text(ui, sx + 140, fy + 78, isL ? `${FR.name} · ${FD.title}` : `${FR.name} ${FD.slot}`, 18, '#e8c27a'));
+  c.add(text(ui, sx + 140, fy + 102, isL ? fmtBuff(FD.buff, ownL ? store.leaderMultiplier(fid) : 1) : fmtGearBuff(FD), 19, PALETTE.textCyan, { fontStyle: 'bold' }));
+  // owned badge
+  const ob = ui.add.graphics(); c.add(ob);
+  const obt = text(ui, sx + sw - 14, fy + 12, owned ? (isL ? `OWNED · ${ownL.stars}★` : `OWNED · x${ownG}`) : (isL ? 'NOT RECRUITED' : 'NOT FOUND'), 15, owned ? '#dffcff' : PALETTE.textDim, { fontStyle: 'bold', letterSpacing: 1.5 }).setOrigin(1, 0);
+  ob.fillStyle(owned ? 0x0b3a3f : 0x11151b, 0.95).fillRoundedRect(obt.x - obt.width - 12, fy + 6, obt.width + 24, 30, 15).lineStyle(1.5, owned ? SKIN.teal : 0x3b4452, 1).strokeRoundedRect(obt.x - obt.width - 12, fy + 6, obt.width + 24, 30, 15);
+  c.add(obt);
+
+  // --- pool strip (featured shown above, not repeated)
+  const ly = fy + 162;
+  const ids = (isL ? LEADER_IDS : GEAR_IDS).filter((id) => id !== fid)
+    .sort((x, y) => RARITIES.indexOf((isL ? LEADERS : GEAR)[y].rarity) - RARITIES.indexOf((isL ? LEADERS : GEAR)[x].rarity));
+  sectionHeader(ui, c, sx, ly, isL ? `POOL · ${nL}/${LEADER_IDS.length} RECRUITED` : `POOL · ${nG}/${GEAR_IDS.length} FOUND`, { w: sw - 150, size: 16 });
+  const odT = text(ui, sx + sw, ly - 2, 'Odds & pity ›', 19, PALETTE.textCyan, { fontStyle: 'bold' }).setOrigin(1, 0); c.add(odT);
+  const oz = tapZone(ui, c, odT.x - odT.width - 14, ly - 18, odT.width + 24, 58, () => openOdds(ui, api, bid), `odds-${bid}`);
+  oz.oddsFor = bid;
+  const TW = isL ? 54 : 66, TH = isL ? 66 : 66, gap = (sw - ids.length * TW) / (ids.length - 1);
+  ids.forEach((id, k) => {
+    const D = isL ? LEADERS[id] : GEAR[id], R = RARITY[D.rarity];
+    const own = isL ? store.state.leaders[id] : store.state.gear[id];
+    fitTile(ui, c, isL ? `leader-${id}` : gearTexture(id), sx + k * (TW + gap), ly + 32, TW, TH, {
+      rim: own ? R.color : 0x3b4452, dim: !own, pad: isL ? 4 : 5, tag: own ? (isL ? `★${own.stars}` : `x${own}`) : null, tagColor: PALETTE.textGold,
+    });
   });
 
-  // --- pull buttons
-  const yb = y0 + bh + 12;
+  // --- odds strip
+  const oy = ly + 116;
+  const og = ui.add.graphics(); c.add(og);
+  og.fillStyle(0x05070a, 0.82).fillRoundedRect(sx, oy, sw, 38, 19).lineStyle(1.5, SKIN.goldDk, 1).strokeRoundedRect(sx, oy, sw, 38, 19);
+  const ow = (sw - 20) / RARITIES.length;
+  RARITIES.forEach((r, i) => {
+    const ox = sx + 14 + i * ow;
+    diamond(og, ox + 12, oy + 19, 8, RARITY[r].color, 0xffffff);
+    c.add(text(ui, ox + 26, oy + 19, `${RARITY[r].name} ${Math.round(GACHA.rates[r] * 100)}%`, 17, PALETTE.text, { fontStyle: 'bold' }).setOrigin(0, 0.5));
+  });
+
+  // --- pull buttons, each with its pity line
+  const yb = oy + 60;
   const doPull = (n) => {
-    const r = store.pull(n);
+    const r = store.pull(n, bid);
     if (!r.ok) { api.toast(r.reason); return; }
     api.reveal(r.results);
   };
-  const b1 = button(ui, 186, yb + 42, 336, 84, `Pull x1  ·  ${GACHA.costX1} Core`, () => doPull(1), { style: 'cyan', size: 26 });
-  const b10 = button(ui, 534, yb + 42, 336, 84, `Pull x10  ·  ${GACHA.costX10} Cores`, () => doPull(10), { style: 'gold', size: 26 });
+  const bw = (sw - 16) / 2;
+  const b1 = button(ui, sx + bw / 2, yb + 40, bw, 80, `Pull x1  ·  ${GACHA.costX1} Core`, () => doPull(1), { style: 'cyan', size: 26 });
+  const b10 = button(ui, sx + sw - bw / 2, yb + 40, bw, 80, `Pull x10  ·  ${GACHA.costX10} Cores`, () => doPull(10), { style: 'gold', size: 26 });
+  b1.banner = bid; b10.banner = bid;
   c.add([b1, b10]);
   api.dyn(() => { b1.setEnabled(store.state.resources.cores >= GACHA.costX1); b10.setEnabled(store.state.resources.cores >= GACHA.costX10); });
-  // pity pill
-  const pg = ui.add.graphics(); c.add(pg);
-  const py = yb + 96;
-  pg.fillGradientStyle(0x0b3a3f, 0x0b3a3f, 0x06191c, 0x06191c, 1, 1, 1, 1).fillRoundedRect(60, py, 600, 38, 19).lineStyle(1.5, SKIN.teal, 1).strokeRoundedRect(60, py, 600, 38, 19);
-  const pity = text(ui, 360, py + 19, '', 18, '#dffcff', { fontStyle: 'bold' }).setOrigin(0.5);
-  c.add(pity);
-  api.dyn(() => pity.setText(`Epic+ guaranteed within ${GACHA.pityEpic - g.sinceEpic}  ·  Legendary within ${GACHA.pityLegendary - g.sinceLegendary}`));
+  const left = store.pityLeft(bid), bs = store.bannerState(bid);
+  const pl = (n) => `${n} pull${n === 1 ? '' : 's'}`;
+  const pb = ui.add.graphics(); c.add(pb);
+  const p1 = text(ui, sx + bw / 2, yb + 92, `Epic+ guaranteed in ${pl(left.epic)}`, 18, '#dffcff', { fontStyle: 'bold' }).setOrigin(0.5, 0);
+  const p2 = text(ui, sx + sw - bw / 2, yb + 92, `Legendary guaranteed in ${pl(left.legendary)}`, 18, '#ffe2a6', { fontStyle: 'bold' }).setOrigin(0.5, 0);
+  p1.pityLine = `${bid}:epic`; p2.pityLine = `${bid}:legendary`;
+  c.add([p1, p2]);
+  drawBar(pb, sx + 20, yb + 120, bw - 40, 10, bs.sinceEpic / GACHA.pityEpic, { color: SKIN.teal });
+  drawBar(pb, sx + sw - bw + 20, yb + 120, bw - 40, 10, bs.sinceLegendary / GACHA.pityLegendary, { color: SKIN.gold });
+  c.add(text(ui, sx + sw / 2, yb + 146, isL ? `Duplicates add a ★ star (up to ${GACHA.maxStars}★), then convert to Shards` : 'Duplicate gear stacks as an extra copy to equip on more squads', 16, PALETTE.textDim).setOrigin(0.5, 0));
+
+  // --- page dots + swipe hint
+  const dy = hy + hh + 18;
+  const dg = ui.add.graphics(); c.add(dg);
+  BANNER_IDS.forEach((id, i) => { const on = id === bid; dg.fillStyle(on ? SKIN.gold : 0x2e3540, 1).fillRoundedRect(360 - 50 + i * 56, dy, 44, 9, 4); });
+  c.add(text(ui, isL ? 360 + 80 : 360 - 80, dy + 4, isL ? 'SWIPE FOR GEAR ›' : '‹ SWIPE FOR LEADERS', 15, PALETTE.textDim, { fontStyle: 'bold', letterSpacing: 2 }).setOrigin(isL ? 0 : 1, 0.5));
+
+  // --- swipe left/right on the banner (touch + mouse). Ignored on taps, button presses and vertical scrolls.
+  const hz = ui.add.rectangle(hx + hw / 2, hy + hh / 2, hw, hh, 0, 0); c.add(hz);
+  let sw0 = null;
+  const isControl = (o) => !!(o && (o.parentContainer?.isButton || o.tabLabel || o.zoneName));
+  const down = (p, over) => {
+    sw0 = null;
+    if (!hz.active || ui.modal || ui.reveal || ui.screen?.id !== 'armory') return;
+    if (!hz.getBounds().contains(p.x, p.y)) return;
+    if ((over ?? []).some(isControl)) return; // started on a button / link / tab: never a swipe
+    sw0 = { x: p.x, y: p.y };
+  };
+  const up = (p) => {
+    if (!sw0) return;
+    const dx = p.x - sw0.x, ddy = p.y - sw0.y; sw0 = null;
+    if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < Math.abs(ddy) * 1.5) return;
+    const to = dx < 0 ? 'gear' : 'leader';
+    if (to !== bid) ui.time.delayedCall(0, () => go(to));
+  };
+  ui.input.on('pointerdown', down); ui.input.on('pointerup', up); ui.input.on('pointerupoutside', up);
+  hz.once('destroy', () => { ui.input.off('pointerdown', down); ui.input.off('pointerup', up); ui.input.off('pointerupoutside', up); });
+  ui.gachaSwipe = { bounds: () => hz.getBounds(), banner: bid };
 
   // --- How to earn Cores (they're never bought and never trickle in over time)
-  const ye = py + 52, eh = 178;
+  const ye = dy + 32, eh = 178;
   card(ui, c, 16, ye, 688, eh, { stroke: lerpC(CORES.color, 0x000000, 0.25), accent: CORES.color });
   const ci = ui.add.image(44, ye + 24, 'hud-core'); ci.setScale(30 / Math.max(ci.width, ci.height)); c.add(ci);
   c.add(text(ui, 66, ye + 12, 'HOW TO EARN BEACON CORES', 19, CORES.hex, { fontStyle: 'bold', letterSpacing: 2 }));
@@ -77,25 +274,32 @@ function renderRecruit(ui, c, a, api, st, y0) {
     `• Daily login: ${D.base}/day, every ${D.streakEvery}th day in a row +${D.streakBonus} bonus`,
     `• Each Beacon level reached: +${CORES.beaconLevel} (once per level)`,
     `• ${CORES.milestones.length} first-time milestones: ${msTotal} Cores total`,
-    '• First kills on the World Map pay Cores (24 in all). Cores can\'t be bought.',
+    '• First kills on the World Map pay Cores (24 in all). One wallet for both banners.',
   ].join('\n'), 16, PALETTE.text, { lineSpacing: 7 }));
   const rb = button(ui, 588, ye + 28, 210, 50, 'Rewards', () => ui.openRewards(), { style: 'gold', size: 20 });
   c.add(rb);
   api.dyn(() => { const n = store.rewardsReady(); rb.setLabel(n ? `Rewards (${n})` : 'Rewards'); });
 
-  // --- recruit history: portrait tiles of the latest results
-  const yh = ye + eh + 12, hh = a.y + a.h - yh - 8;
-  card(ui, c, 16, yh, 688, hh, { stroke: 0x8a6a3a });
+  // --- recruit history: portrait tiles of the latest results (both banners)
+  const yh = ye + eh + 12, hh2 = 300;
+  card(ui, c, 16, yh, 688, hh2, { stroke: 0x8a6a3a });
   sectionHeader(ui, c, 32, yh + 12, 'RECRUIT HISTORY', { w: 656, right: `${g.total} pulls total` });
   if (!g.history.length) c.add(text(ui, 36, yh + 56, `No recruits yet. Your ${CORES.start} starter Cores are enough for one x10 pull.`, 19, PALETTE.textDim, { wordWrap: { width: 640 } }));
-  const TW = 84, TH = 104, cols = 7, gap = (656 - cols * TW) / (cols - 1);
-  const rowsN = Math.max(0, Math.floor((hh - 52) / (TH + 26)));
-  g.history.slice(0, rowsN * cols).forEach((h, i) => {
-    const x = 32 + (i % cols) * (TW + gap), y = yh + 46 + Math.floor(i / cols) * (TH + 26);
+  const HW = 84, HH = 104, cols = 7, hgap = (656 - cols * HW) / (cols - 1);
+  g.history.slice(0, 14).forEach((h, i) => {
+    const x = 32 + (i % cols) * (HW + hgap), y = yh + 46 + Math.floor(i / cols) * (HH + 26);
     const R = RARITY[h.rarity];
-    tile(ui, c, h.kind === 'leader' ? `leader-${h.id}` : gearTexture(h.id), x, y, TW, TH, { rim: R.color, imgH: TH, tag: resultTag(h), tagColor: h.result === 'new' ? PALETTE.textGold : PALETTE.textCyan });
-    c.add(text(ui, x + TW / 2, y + TH + 4, itemName(h.id), 13, R.hex, { fontStyle: 'bold' }).setOrigin(0.5, 0));
+    fitTile(ui, c, h.kind === 'leader' ? `leader-${h.id}` : gearTexture(h.id), x, y, HW, HH, { rim: R.color, pad: 4, tag: resultTag(h), tagColor: h.result === 'new' ? PALETTE.textGold : PALETTE.textCyan });
+    c.add(text(ui, x + HW / 2, y + HH + 4, itemName(h.id), 13, R.hex, { fontStyle: 'bold' }).setOrigin(0.5, 0));
   });
+}
+
+// Pull-result note: NEW, or what the duplicate turned into
+export function dupNote(h) {
+  if (h.result === 'new') return 'NEW';
+  if (h.result === 'star') return `Dupe → ★${h.stars}`;
+  if (h.result === 'shards') return `Dupe → +${h.refund} Shards`;
+  return `Dupe · ${h.count} owned`;
 }
 
 export function resultTag(h) {
@@ -115,7 +319,7 @@ function renderLeaders(ui, c, a, api, st, y0) {
     const col = k % 4, row = Math.floor(k / 4);
     const x = 16 + col * (CW + GAP) + 1, y = y0 + row * (CH + GAP);
     card(ui, c, x, y, CW, CH, { state: own ? 'normal' : 'locked', stroke: own ? lerpC(R.color, 0x000000, 0.3) : null, cut: 8 });
-    tile(ui, c, `leader-${lid}`, x + 8, y + 8, CW - 16, 150, { rim: own ? R.color : 0x3b4452, dim: !own, imgH: 150, stars: own ? own.stars : null, maxStars: GACHA.maxStars });
+    tile(ui, c, `leader-${lid}`, x + 8, y + 8, CW - 16, 150, { rim: own ? R.color : 0x3b4452, dim: !own, imgH: 150, fit: 'contain', stars: own ? own.stars : null, maxStars: GACHA.maxStars });
     const tc = TROOP_CLASSES[L.affinity];
     const g = ui.add.graphics();
     g.fillStyle(0x07090d, 0.9).fillCircle(x + 24, y + 24, 11).fillStyle(tc.color, own ? 1 : 0.35).fillCircle(x + 24, y + 24, 7);
