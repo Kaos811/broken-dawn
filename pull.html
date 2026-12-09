@@ -1,0 +1,181 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=390">
+<title>Broken Dawn · Pull animation mockups (mockup only)</title>
+<link rel="stylesheet" href="common.css">
+<style>
+.stage{background:#06080b}
+#bg{position:absolute;inset:0;background:url(art/ground.webp) 0 0/260px;filter:saturate(.35) brightness(.38) hue-rotate(160deg)}
+#bgart{position:absolute;left:-40px;top:70px;width:470px;height:300px;object-fit:cover;opacity:.32;filter:blur(1.5px) saturate(.8)}
+#vig{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 38%,rgba(0,0,0,0) 30%,rgba(2,3,5,.88) 78%)}
+#fx{position:absolute;inset:0;z-index:5;pointer-events:none}
+#fx2{position:absolute;inset:0;z-index:9;pointer-events:none;mix-blend-mode:screen}
+.hero{position:absolute;z-index:4;transform-origin:50% 60%}
+.hdr{position:absolute;left:0;right:0;top:18px;text-align:center;z-index:12}
+.hdr .t{font:700 26px Cinzel;letter-spacing:4px;background:linear-gradient(#ffe9b8,#f0a02c 60%,#a8661a);-webkit-background-clip:text;color:transparent;filter:drop-shadow(0 2px 2px #000)}
+.hdr .s{font:600 13px 'Source Sans 3';color:#8ff8f2;letter-spacing:2px;margin-top:2px}
+.card{position:absolute;width:68px;height:96px;z-index:8;transform-style:preserve-3d;perspective:600px}
+.card .in{position:absolute;inset:0;transform-style:preserve-3d}
+.card .f,.card .b{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.card .b img{width:100%;height:100%;display:block;filter:drop-shadow(0 3px 3px rgba(0,0,0,.7))}
+.card .f{transform:rotateY(180deg);--c:7px;background:var(--rc);padding:2px;clip-path:polygon(var(--c) 0,calc(100% - var(--c)) 0,100% var(--c),100% calc(100% - var(--c)),calc(100% - var(--c)) 100%,var(--c) 100%,0 calc(100% - var(--c)),0 var(--c))}
+.card .f .fi{position:absolute;inset:2px;background:radial-gradient(circle at 50% 35%,color-mix(in srgb,var(--rc) 45%,#0b0f15),#07090d 75%);clip-path:inherit}
+.card .f img{position:absolute;left:4px;right:4px;top:5px;width:calc(100% - 8px);height:62px;object-fit:contain}
+.card .f .nm{position:absolute;left:0;right:0;bottom:15px;text-align:center;font:700 10.5px 'Source Sans 3';color:#fff;text-shadow:0 1px 2px #000;white-space:nowrap}
+.card .f .rr{position:absolute;left:0;right:0;bottom:3px;text-align:center;font:700 9px 'Source Sans 3';letter-spacing:1px;color:var(--rh)}
+.card .f .nw{position:absolute;right:3px;top:3px;font:700 8.5px 'Source Sans 3';background:#0d6b67;color:#8ff8f2;padding:0 3px;border-radius:2px}
+.sum{position:absolute;left:16px;right:16px;bottom:34px;z-index:12;opacity:0}
+.sum .line{font:700 15px 'Source Sans 3';text-align:center;margin-bottom:10px;color:#e8edf3}
+.sum .line b{color:#ffc46b}.sum .line i{font-style:normal;color:#c58aff}
+.sum .row{display:flex;gap:10px}.sum .btn{flex:1}
+.tag{position:absolute;left:0;right:0;text-align:center;z-index:12;font:700 13px 'Source Sans 3';letter-spacing:3px;color:#8ff8f2;opacity:0;text-shadow:0 0 8px #000}
+#menu{position:absolute;left:0;right:0;bottom:4px;display:flex;gap:4px;justify-content:center;z-index:40}
+#menu a{font:700 11px 'Source Sans 3';color:#8ff8f2;background:rgba(0,0,0,.6);padding:3px 7px;border:1px solid #2a5a5e;text-decoration:none}
+#menu a.on{color:#ffe2a6;border-color:#d9922e}
+body.rec #menu{display:none}
+</style></head><body>
+<div class="stage grain" id="stage">
+ <div id="bg"></div><img id="bgart"><div id="vig"></div>
+ <div class="hdr"><div class="t" id="ht"></div><div class="s" id="hs"></div></div>
+ <canvas id="fx" width="780" height="1688" style="width:390px;height:844px"></canvas>
+ <div id="heroes"></div>
+ <div id="cards"></div>
+ <canvas id="fx2" width="780" height="1688" style="width:390px;height:844px"></canvas>
+ <div class="tag" id="tag" style="top:292px"></div>
+ <div class="sum" id="sum"><div class="line" id="sumline"></div><div class="row"><button class="btn cyan">Pull x1 <small>· 1 Core</small></button><button class="btn gold">Pull x10 <small>· 10 Cores</small></button></div></div>
+ <div id="menu"><a href="?opt=a">A · Beacon Beam</a><a href="?opt=b">B · Forge Burst</a><a href="?opt=c">C · Core Fracture</a><a href="#" onclick="restart();return false">↻ replay</a></div>
+</div>
+<script>
+const Q=new URLSearchParams(location.search), OPT=(Q.get('opt')||'a').toLowerCase();
+if(Q.has('rec'))document.body.classList.add('rec');
+const RC={common:['#9aa6b8','#c3ccd8'],rare:['#4a8cff','#6aa2ff'],epic:['#b05cff','#c58aff'],legendary:['#ffb347','#ffc46b']};
+const NAMES={kael:'Kael',lyra:'Lyra',jax:'Jax',seren:'Seren',vex:'Vex',orin:'Orin',nova:'Nova',rook:'Rook',dax:'Dax',mira:'Mira',thane:'Thane',
+ scrapPlating:'Scrap Plating',pulseCarbine:'Pulse Carbine',fieldWeave:'Field Weave',aegisMesh:'Aegis Mesh',arcRifle:'Arc Rifle',wardenShell:'Warden Shell',lumenLance:'Lumen Lance',dawnforgedAegis:'Dawnforged Aegis',beaconEdge:'Beacon Edge'};
+const CFG={
+ a:{title:'BEACON CALL',sub:'x10 · BEACON BEAM',back:'cardbacks/beacon-call.webp',bgart:'art/banner-beacon-call.webp',kind:'leader',
+    pulls:[['dax','common'],['mira','common'],['vex','rare'],['thane','common'],['lyra','epic',1],['rook','common'],['nova','rare'],['kael','legendary',1],['orin','rare'],['dax','common']]},
+ b:{title:'ARMORY FORGE',sub:'x10 · FORGE BURST',back:'cardbacks/armory-forge.webp',bgart:'art/armory.webp',kind:'gear',
+    pulls:[['scrapPlating','common'],['arcRifle','rare'],['fieldWeave','common'],['pulseCarbine','common'],['wardenShell','epic',1],['aegisMesh','rare'],['scrapPlating','common'],['beaconEdge','legendary',1],['fieldWeave','common'],['lumenLance','epic',1]]},
+ c:{title:'BEACON CALL',sub:'x10 · CORE FRACTURE',back:'cardbacks/beacon-spire-alt.webp',bgart:'art/banner-beacon-call.webp',kind:'leader',
+    pulls:[['rook','common'],['nova','rare'],['jax','epic'],['mira','common'],['thane','common'],['orin','rare'],['seren','legendary',1],['dax','common'],['vex','rare'],['lyra','epic']]},
+}[OPT];
+document.querySelectorAll('#menu a').forEach(a=>{if(a.getAttribute('href')==='?opt='+OPT)a.classList.add('on')});
+ht.textContent=CFG.title; hs.textContent=CFG.sub; bgart.src=CFG.bgart;
+// ---------- helpers
+const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)), seg=(t,a,b)=>clamp((t-a)/(b-a));
+const eo=(x)=>1-Math.pow(1-x,3), ei=(x)=>x*x*x, eob=(x)=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2)};
+let seed=11; const rnd=()=>{seed=(seed*16807)%2147483647;return (seed-1)/2147483646};
+const X=fx.getContext('2d'), X2=fx2.getContext('2d'); X.scale(2,2); X2.scale(2,2);
+function rg(ctx,x,y,r,col,a){if(a<=0||r<=0)return;const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,col.replace('A',a));g.addColorStop(.35,col.replace('A',a*.45));g.addColorStop(1,col.replace('A',0));ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2)}
+const TEAL='rgba(95,232,226,A)', GOLD='rgba(255,190,90,A)', WHITE='rgba(255,250,235,A)', EMBER='rgba(255,130,40,A)', PURP='rgba(190,110,255,A)';
+const rcol=(r)=>r==='legendary'?GOLD:r==='epic'?PURP:r==='rare'?'rgba(90,150,255,A)':'rgba(190,200,215,A)';
+// ---------- heroes
+function img(src,x,y,w,z){const i=document.createElement('img');i.src=src;i.className='hero';i.style.cssText=`left:${x-w/2}px;top:${y}px;width:${w}px;z-index:${z||4}`;heroes.appendChild(i);return i}
+let H={};
+if(OPT==='a'){H.spire=img('art/beacon.webp',195,150,250);}
+if(OPT==='b'){H.chest=img('art/chest-gold.webp',195,230,230);H.open=img('art/chest-gold-open.webp',195,200,250);H.open.style.opacity=0;}
+if(OPT==='c'){H.core=img('art/hud-core.webp',195,200,150);H.core.style.transformOrigin='50% 50%';}
+// ---------- cards: 5x2 grid
+const CW=68,CH=96,GX=8,X0=(390-5*CW-4*GX)/2, ROWY=[466,578];
+const cards=CFG.pulls.map(([id,r,nw],k)=>{const d=document.createElement('div');d.className='card';
+ const art=CFG.kind==='leader'?`art/leader-${id}.webp`:`art/gear-${id}.webp`;
+ d.innerHTML=`<div class="in"><div class="b"><img src="${CFG.back}"></div><div class="f" style="--rc:${RC[r][0]};--rh:${RC[r][1]}"><div class="fi"></div><img src="${art}"><div class="nm">${NAMES[id]}</div><div class="rr">${r.toUpperCase()}</div>${nw?'<div class="nw">NEW</div>':''}</div></div>`;
+ document.getElementById('cards').appendChild(d);const gx=X0+(k%5)*(CW+GX), gy=ROWY[Math.floor(k/5)];
+ return {el:d,in:d.firstChild,r,id,gx,gy,cx:gx+CW/2,cy:gy+CH/2,k}});
+// flip schedule: commons quick; epic builds a purple flare first; legendary builds longer, with rays + darken
+const ANT={a:3.0,b:2.7,c:2.8}[OPT], DROP_END=ANT+1.25;
+let tt=DROP_END+0.25; for(const c of cards){c.pre=c.r==='legendary'?1.15:c.r==='epic'?0.6:0; c.t0=tt+c.pre; c.dur=c.r==='legendary'?0.5:0.34; tt=c.t0+c.dur+(c.r==='legendary'?0.55:c.r==='epic'?0.3:0.06)}
+const FLIP_END=tt, TOTAL=FLIP_END+1.6;
+const leg=cards.find(c=>c.r==='legendary');
+// pre-made particles
+seed=OPT.charCodeAt(0)*97; const P=[...Array(140)].map(()=>({a:rnd()*6.283,r:120+rnd()*170,s:0.5+rnd()*1.4,d:rnd()*1.8,z:1+rnd()*2.2,vx:(rnd()-.5)*2,vy:rnd(),h:rnd()}));
+const sline=(()=>{const L=cards.filter(c=>c.r==='legendary').map(c=>NAMES[c.id]), E=cards.filter(c=>c.r==='epic').map(c=>NAMES[c.id]);return `<b>Legendary: ${L.join(', ')}</b> &nbsp;·&nbsp; <i>Epic: ${E.join(', ')}</i>`})();
+sumline.innerHTML=sline;
+// ---------- frame renderer (pure function of t, so the MP4 capture is frame-exact)
+function render(t){
+ X.clearRect(0,0,390,844); X2.clearRect(0,0,390,844);
+ let shake=0, flash=0, dark=0, goldFlash=0;
+ // ===== anticipation + payoff
+ if(OPT==='a'){ // Beacon charges: motes spiral in, rings tighten, then a beam fires up and drops the cards
+  const ch=seg(t,0.4,ANT), tip={x:195,y:178}, fade=1-seg(t,ANT,ANT+0.6);
+  shake=ch>0.6?(ch-0.6)*5:0;
+  for(const p of P){const lt=(t*p.s+p.d)%1.6/1.6; const rr=p.r*(1-ei(lt))*(0.25+0.75*(1-ch)); const a=p.a+lt*3*p.s;
+   if(t<ANT){const x=tip.x+Math.cos(a)*rr, y=tip.y+70+Math.sin(a)*rr*0.45-lt*40; rg(X2,x,y,p.z*2.2,TEAL,0.6*ch*Math.sin(lt*3.14))}}
+  rg(X,tip.x,tip.y+30,60+ch*150,TEAL,(0.25+ch*0.55)*(0.35+0.65*fade)); rg(X2,tip.x,tip.y,20+ch*60+Math.sin(t*30)*ch*8,WHITE,ch*0.8*fade);
+  for(let i=0;i<3;i++){const rr=(1-((t*0.9+i/3)%1))*160*(1-ch*0.5); X2.strokeStyle=`rgba(255,200,110,${0.35*ch*fade})`;X2.lineWidth=2;X2.beginPath();X2.ellipse(tip.x,tip.y+90,rr,rr*0.32,0,0,6.283);X2.stroke()}
+  const bf=seg(t,ANT,ANT+0.12)*(1-seg(t,ANT+0.35,ANT+1.0));
+  if(bf>0){const w=26+bf*30; const g=X2.createLinearGradient(tip.x-w,0,tip.x+w,0); g.addColorStop(0,'rgba(95,232,226,0)');g.addColorStop(.5,`rgba(255,255,240,${bf})`);g.addColorStop(1,'rgba(95,232,226,0)');X2.fillStyle=g;X2.fillRect(tip.x-w,0,w*2,tip.y);
+   rg(X2,tip.x,tip.y,120*bf,WHITE,bf)}
+  flash=Math.max(0,1-Math.abs(t-ANT-0.05)/0.25)*0.85;
+  H.spire.style.filter=`brightness(${1+ch*0.6+bf}) drop-shadow(0 0 ${ch*24}px rgba(95,232,226,.8))`;
+  H.spire.style.transform=`translate(${(Math.sin(t*61)*shake)}px,${(Math.cos(t*53)*shake)}px) scale(${1-seg(t,ANT+0.4,ANT+1.2)*0.25})`;
+  H.spire.style.opacity=1-seg(t,ANT+0.6,ANT+1.4)*0.55;
+ }
+ if(OPT==='b'){ // Forge chest rattles, light leaks from the seam, then the lid bursts and the cards fly out with sparks
+  const ch=seg(t,0.3,ANT), cx=195, cy=300;
+  shake=ch*ch*4;
+  const rot=Math.sin(t*(18+ch*40))*ch*ch*5;
+  H.chest.style.transform=`translate(${Math.sin(t*70)*shake}px,${-Math.abs(Math.sin(t*22))*ch*8}px) rotate(${rot}deg)`;
+  H.chest.style.filter=`brightness(${1+ch*0.5}) drop-shadow(0 0 ${ch*30}px rgba(255,150,60,.85))`;
+  rg(X,cx,cy,90+ch*120,EMBER,(0.2+ch*0.5)*(1-seg(t,ANT+0.6,ANT+1.6)*0.6));
+  // light leaking through the seam
+  if(t<ANT){X2.fillStyle=`rgba(255,220,140,${ch*0.9})`;X2.fillRect(cx-70*ch,cy-14,140*ch,4+ch*4);rg(X2,cx,cy-12,40+ch*90,GOLD,ch*0.8)}
+  // spits of sparks during the build, a fountain after the burst
+  for(const p of P){
+   if(t<ANT){const lt=((t*1.6+p.d)%1); if(p.h<ch*0.6){const x=cx+(p.vx*60)*lt, y=cy-10-lt*80*p.s+lt*lt*60; rg(X2,x,y,2+p.z,GOLD,(1-lt)*0.9)}}
+   else{const lt=t-ANT-p.d*0.15; if(lt>0&&lt<1.6){const x=cx+p.vx*180*lt, y=cy-20-(300*p.s)*lt+330*lt*lt; rg(X2,x,y,1.5+p.z,p.h>.7?TEAL:GOLD,Math.max(0,1-lt/1.6))}}}
+  const op=seg(t,ANT,ANT+0.06); H.chest.style.opacity=1-op; H.open.style.opacity=op*(1-seg(t,ANT+0.9,ANT+1.6)*0.5);
+  H.open.style.transform=`scale(${1+eob(seg(t,ANT,ANT+0.4))*0.08-seg(t,ANT+0.9,ANT+1.6)*0.2})`;H.open.style.transformOrigin='50% 80%';
+  rg(X2,cx,cy-30,260*seg(t,ANT,ANT+0.2),WHITE,(1-seg(t,ANT+0.1,ANT+0.9))*0.9);
+  flash=Math.max(0,1-Math.abs(t-ANT-0.04)/0.22)*0.8;
+ }
+ if(OPT==='c'){ // Beacon Core spins up, cracks glow, the glow turns gold as a tell, then it shatters into the cards
+  const ch=seg(t,0.2,ANT), cx=195, cy=258; shake=ch*ch*3;
+  const tell=seg(t,ANT-0.9,ANT-0.3); // turns gold = a Legendary is inside
+  const col=tell>0.5?GOLD:TEAL;
+  H.core.style.transform=`translate(${Math.sin(t*66)*shake}px,${Math.cos(t*49)*shake-Math.sin(t*2)*6}px) rotate(${Math.sin(t*3)*6*(1-ch)+ch*ch*14*Math.sin(t*28)}deg) scale(${1+ch*0.25+Math.sin(t*(6+ch*24))*0.04*ch})`;
+  H.core.style.filter=`brightness(${1+ch*0.8}) hue-rotate(${tell*110}deg) drop-shadow(0 0 ${8+ch*30}px ${tell>0.5?'rgba(255,190,90,.9)':'rgba(95,232,226,.9)'})`;
+  H.core.style.opacity=t<ANT?1:0;
+  const cf=1-seg(t,ANT,ANT+0.7)*0.85; rg(X,cx,cy,80+ch*140,col,(0.3+ch*0.5)*cf);
+  // cracks
+  if(t<ANT){X2.strokeStyle=col.replace('A',0.3+ch*0.7);X2.lineWidth=1.5+ch*1.5;seed=5;
+   const n=Math.floor(ch*9);for(let i=0;i<n;i++){let x=cx,y=cy;X2.beginPath();X2.moveTo(x,y);const a=rnd()*6.283;for(let j=0;j<4;j++){x+=Math.cos(a+(rnd()-.5))*14*(0.5+ch);y+=Math.sin(a+(rnd()-.5))*14*(0.5+ch);X2.lineTo(x,y)}X2.stroke()}}
+  rg(X2,cx,cy,30+ch*40,WHITE,ch*0.6*(t<ANT?1:1-seg(t,ANT,ANT+0.3)));
+  // shards fly to the slots
+  for(const c of cards){const f=seg(t,ANT,ANT+0.55+c.k*0.04);if(f>0&&f<1){const e=eo(f),x=cx+(c.cx-cx)*e,y=cy+(c.cy-cy)*e;X2.strokeStyle=col.replace('A',1-f);X2.lineWidth=3;X2.beginPath();X2.moveTo(x,y);X2.lineTo(x-(c.cx-cx)*0.12,y-(c.cy-cy)*0.12);X2.stroke();rg(X2,x,y,14,WHITE,1-f)}}
+  flash=Math.max(0,1-Math.abs(t-ANT-0.04)/0.22)*0.85;
+ }
+ // ===== cards: arrive face-down
+ for(const c of cards){
+  let x=c.gx,y=c.gy,s=1,rot=0,op=1;
+  if(OPT==='a'){const f=seg(t,ANT+0.15+c.k*0.07,ANT+0.75+c.k*0.07);op=f>0?1:0;const e=eob(f);x=195-CW/2+(c.gx-195+CW/2)*eo(f);y=-120+(c.gy+120)*e;rot=(1-f)*(c.k%2?-40:40);s=0.6+0.4*eo(f)}
+  if(OPT==='b'){const f=seg(t,ANT+0.05+c.k*0.06,ANT+0.75+c.k*0.06);op=f>0?1:0;const e=eo(f);x=195-CW/2+(c.gx-195+CW/2)*e;y=280+(c.gy-280)*e-Math.sin(f*3.14)*220;rot=(1-f)*360*(c.k%2?1:-1);s=0.3+0.7*e}
+  if(OPT==='c'){const f=seg(t,ANT+0.4+c.k*0.04,ANT+0.75+c.k*0.04);op=f;s=0.6+0.4*eob(f)}
+  // pre-flip build for Epic / Legendary
+  const pb=seg(t,c.t0-c.pre,c.t0), done=seg(t,c.t0,c.t0+c.dur);
+  let jx=0,jy=0; if(c.pre&&pb>0&&done<1){const k=c.r==='legendary'?3.5:1.8;jx=Math.sin(t*70)*pb*k;jy=Math.cos(t*57)*pb*k;s*=1+pb*(c.r==='legendary'?0.14:0.07);
+   rg(X,c.cx,c.cy,40+pb*(c.r==='legendary'?110:60),rcol(c.r),pb*0.9)}
+  if(c.r==='legendary'&&pb>0){dark=Math.max(dark,pb*0.55*(1-seg(t,c.t0+0.4,c.t0+1.2)))}
+  const ang=180*eo(done);
+  c.el.style.opacity=op; c.el.style.zIndex=pb>0&&done<1?11:8;
+  c.el.style.transform=`translate(${x+jx}px,${y+jy}px) rotate(${rot}deg) scale(${s*(1+Math.sin(done*3.14)*0.12)})`;
+  c.in.style.transform=`rotateY(${ang}deg)`;
+  // flip payoff: rarity flare
+  if(done>0){const a=1-seg(t,c.t0+0.05,c.t0+(c.r==='legendary'?1.4:c.r==='epic'?0.9:0.45)); const big=c.r==='legendary'?170:c.r==='epic'?95:c.r==='rare'?55:34;
+   rg(X2,c.cx,c.cy,big*(0.5+0.5*eo(done)),rcol(c.r),a*(c.r==='common'?0.35:0.9));
+   if(c.r!=='common'&&c.r!=='rare'){const n=c.r==='legendary'?14:8;X2.save();X2.translate(c.cx,c.cy);X2.rotate(t*0.6);for(let i=0;i<n;i++){X2.rotate(6.283/n);const g=X2.createLinearGradient(0,0,0,-big*1.6);g.addColorStop(0,rcol(c.r).replace('A',a*0.7));g.addColorStop(1,rcol(c.r).replace('A',0));X2.fillStyle=g;X2.beginPath();X2.moveTo(-4,0);X2.lineTo(4,0);X2.lineTo(0,-big*1.6*(0.6+0.4*eo(done)));X2.fill()}X2.restore()}
+   if(c.r==='legendary'){goldFlash=Math.max(goldFlash,(1-seg(t,c.t0,c.t0+0.4))*0.42);shake=Math.max(shake,(1-seg(t,c.t0,c.t0+0.5))*5)}}
+  // settled rarity glow under revealed Epic / Legendary
+  if(done>=1&&(c.r==='epic'||c.r==='legendary'))rg(X,c.cx,c.cy,58+Math.sin(t*3+c.k)*4,rcol(c.r),0.38);
+ }
+ // tag line for the Legendary build
+ if(leg){const a=seg(t,leg.t0-leg.pre,leg.t0-leg.pre+0.2)*(1-seg(t,leg.t0+0.8,leg.t0+1.2));tag.style.opacity=a;tag.textContent='✦ LEGENDARY SIGNAL ✦';tag.style.color='#ffc46b';tag.style.top='408px'}
+ // screen effects
+ X2.fillStyle=`rgba(255,248,230,${flash})`;X2.fillRect(0,0,390,844); if(goldFlash){X2.fillStyle=`rgba(255,180,70,${goldFlash})`;X2.fillRect(0,0,390,844)}
+ X.fillStyle=`rgba(0,0,0,${dark})`;X.fillRect(0,0,390,844);
+ stage.style.transform=shake?`translate(${Math.sin(t*83)*shake*0.6}px,${Math.cos(t*71)*shake*0.6}px)`:'';
+ sum.style.opacity=seg(t,FLIP_END+0.1,FLIP_END+0.6); sum.style.transform=`translateY(${(1-seg(t,FLIP_END+0.1,FLIP_END+0.6))*14}px)`;
+}
+window.__render=render; window.__TOTAL=TOTAL;
+let st=performance.now(); function restart(){st=performance.now()}
+function loop(now){if(!Q.has('rec')){let t=(now-st)/1000; if(t>TOTAL+1.5){st=now;t=0} render(t)} requestAnimationFrame(loop)}
+Promise.all([...document.images].map(i=>i.complete?1:new Promise(r=>{i.onload=i.onerror=r}))).then(()=>{window.__ready=true;st=performance.now();requestAnimationFrame(loop)});
+</script></body></html>
