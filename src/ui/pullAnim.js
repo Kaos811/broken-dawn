@@ -1,8 +1,11 @@
-// Armory pull animation (preview/armory-gacha, "Option A: Beacon Beam", used by BOTH banners).
-// The Beacon spire charges (motes spiral in, rings tighten, it shakes), fires a beam, and the cards
-// drop face-down. They flip one at a time: Epic and Legendary build a colour flare first, then pop
-// up big so the card is easy to read on a phone. Beacon Call uses the Beacon-sigil card back, Armory
-// Forge the forge-crest back. All sounds are synthesized in audio.js ($0).
+// Armory pull animations (preview/armory-gacha).
+//   Beacon Call (leaders): "Option A: Beacon Beam". The Beacon spire charges (motes spiral in, rings
+//   tighten, it shakes), fires a beam, and the cards drop face-down.
+//   Armory Forge (gear): "Option B: Forge Burst". The gold chest rattles and heats up, light leaks from
+//   the seam, the lid cracks and then lifts off in a burst of light and sparks, and the cards fly out.
+// After that both play the same way: the cards flip one at a time. Epic and Legendary build a colour
+// flare first, then pop up big so the card is easy to read on a phone. Beacon Call uses the
+// Beacon-sigil card back, Armory Forge the forge-crest back. All sounds are synthesized in audio.js ($0).
 import Phaser from 'phaser';
 import { GAME_WIDTH as W, GAME_HEIGHT as H, REDUCED_MOTION, PALETTE, RARITY, LEADERS, GEAR, GACHA } from '../config.js';
 import { text, button, TITLE_FONT } from './widgets.js';
@@ -14,6 +17,8 @@ import { dupNote } from './screens/armory.js';
 
 const ORDER = ['common', 'rare', 'epic', 'legendary'];
 const TEAL = 0x5fe8e6;
+// Forge chest geometry (game px): the closed chest art is 128x92, cut into lid (top 43 rows) and body
+const CHEST_S = 2.7, CHEST_SPLIT = 43, CHEST_BOT = 500, SEAM_Y = CHEST_BOT - (92 - CHEST_SPLIT) * CHEST_S;
 
 export function playPull(ui, results) {
   ui.closeModal(true);
@@ -41,13 +46,36 @@ export function playPull(ui, results) {
   c.add(text(ui, W / 2, 148, results.length > 1 ? `${bname}  ·  x10` : bname, 34, '#ffd27f', { fontStyle: 'bold', letterSpacing: 4, stroke: '#2e1e06', strokeThickness: 6 }).setOrigin(0.5));
 
   const SX = W / 2, SY = 420, tipY = 250;
-  const halo = ui.add.image(SX, SY + 40, 'glow-white').setTint(tellColor).setBlendMode('ADD').setScale(3).setAlpha(0.1);
-  const spire = ui.add.image(SX, SY, 'art-beacon');
-  spire.setScale(400 / spire.width);
-  const spireHot = ui.add.image(SX, SY, 'art-beacon').setScale(spire.scale).setBlendMode('ADD').setTint(0x8ff8f2).setAlpha(0);
+  const EMBER = 0xff9a3c;
+  const halo = ui.add.image(SX, isGear ? 380 : SY + 40, 'glow-white').setTint(isGear && best < 2 ? EMBER : tellColor).setBlendMode('ADD').setScale(3).setAlpha(0.1);
   const rings = ui.add.graphics().setBlendMode('ADD');
-  c.add([halo, spire, spireHot, rings]);
-  const fxObjs = [halo, spire, spireHot, rings, bgGlow];
+  let spire, spireHot, forge = null;
+  if (isGear) {
+    // the gold chest in two halves (body + lid) so the lid can really lift: frames cut from one texture
+    const tex = ui.textures.get('chest-gold');
+    if (!tex.has('bd-lid')) { tex.add('bd-lid', 0, 0, 0, 128, CHEST_SPLIT); tex.add('bd-body', 0, 0, CHEST_SPLIT, 128, 92 - CHEST_SPLIT); }
+    const bodyIm = ui.add.image(0, 0, 'chest-gold', 'bd-body').setOrigin(0.5, 1).setScale(CHEST_S);
+    const bodyHot = ui.add.image(0, 0, 'chest-gold', 'bd-body').setOrigin(0.5, 1).setScale(CHEST_S).setBlendMode('ADD').setTint(EMBER).setAlpha(0);
+    const chestC = ui.add.container(SX, CHEST_BOT).add([bodyIm, bodyHot]);
+    const lidIm = ui.add.image(0, 0, 'chest-gold', 'bd-lid').setOrigin(0.5, 1).setScale(CHEST_S);
+    const lidHot = ui.add.image(0, 0, 'chest-gold', 'bd-lid').setOrigin(0.5, 1).setScale(CHEST_S).setBlendMode('ADD').setTint(EMBER).setAlpha(0);
+    const lidC = ui.add.container(SX, SEAM_Y).add([lidIm, lidHot]);
+    // the open chest (crystals and coins) waits underneath and takes over as the lid lifts
+    const openC = ui.add.image(SX, CHEST_BOT, 'chest-gold-open').setOrigin(0.5, 1).setScale(CHEST_S).setAlpha(0);
+    // light that leaks out of the seam before the lid goes
+    const seamGlow = ui.add.image(SX, SEAM_Y - 2, 'glow-white').setTint(0xffd27f).setBlendMode('ADD').setScale(0.3, 0.12).setAlpha(0);
+    const seamLine = ui.add.rectangle(SX, SEAM_Y - 3, 10, 3, 0xffd98a, 1).setBlendMode('ADD').setAlpha(0);
+    c.add([halo, openC, chestC, seamGlow, seamLine, lidC, rings]);
+    forge = { bodyIm, bodyHot, chestC, lidIm, lidHot, lidC, openC, seamGlow, seamLine };
+    spire = chestC; spireHot = bodyHot;
+  } else {
+    spire = ui.add.image(SX, SY, 'art-beacon');
+    spire.setScale(400 / spire.width);
+    spireHot = ui.add.image(SX, SY, 'art-beacon').setScale(spire.scale).setBlendMode('ADD').setTint(0x8ff8f2).setAlpha(0);
+    c.add([halo, spire, spireHot, rings]);
+  }
+  ui.revealForge = forge; // (tests look at the chest parts)
+  const fxObjs = isGear ? [halo, forge.chestC, forge.lidC, forge.openC, forge.seamGlow, forge.seamLine, rings, bgGlow] : [halo, spire, spireHot, rings, bgGlow];
 
   // --- cards
   const CW = single ? 300 : 156, CH = Math.round(CW * 1.4);
@@ -111,6 +139,18 @@ export function playPull(ui, results) {
         if (!alive() || phase !== 'ant') return;
         const v = ch.v;
         halo.setAlpha(0.1 + v * 0.8).setScale(3 + v * 3.2);
+        if (isGear) {
+          // the chest rattles harder and glows hotter; light leaks from the seam and the lid starts to crack
+          const f = forge, tt = (ui.time.now - antStart) / 1000, amp = v * v * 7;
+          const jx = Math.sin(tt * 70) * amp * 0.5, jy = -Math.abs(Math.sin(tt * 22)) * v * 6;
+          f.chestC.setPosition(SX + jx, CHEST_BOT + jy * 0.4);
+          const crack = Math.max(0, v - 0.45) / 0.55; // the lid only starts to lift in the last half
+          f.lidC.setPosition(SX + jx, SEAM_Y + jy - crack * crack * 11).setAngle(Math.sin(tt * 18) * v * v * 1.6);
+          f.bodyHot.setAlpha(v * 0.6); f.lidHot.setAlpha(v * 0.6);
+          f.seamGlow.setAlpha(Math.min(1, v * 1.3)).setScale(0.3 + v * 1.7, 0.12 + v * 0.35).setY(SEAM_Y - 2 + jy - crack * crack * 5);
+          f.seamLine.setAlpha(Math.min(0.9, v * 1.1)).setSize(40 + 250 * v, 2 + crack * crack * 7).setY(SEAM_Y - 3 + jy - crack * crack * 5);
+          return;
+        }
         spireHot.setAlpha(v * 0.7);
         const amp = v > 0.55 ? (v - 0.55) * 14 : 0;
         spire.setPosition(SX + (Math.random() - 0.5) * amp, SY + (Math.random() - 0.5) * amp);
@@ -120,9 +160,12 @@ export function playPull(ui, results) {
       onComplete: () => { if (alive() && phase === 'ant') fire(); },
     });
     const N = single ? 14 : 26;
+    const spit = isGear ? ui.add.particles(SX, SEAM_Y - 6, 'spark', { speed: { min: 110, max: 340 }, angle: { min: -112, max: -68 }, gravityY: 760, lifespan: 700, scale: { start: 1.1, end: 0 }, tint: [0xffd27f, EMBER, 0xffffff], blendMode: 'ADD', emitting: false }) : null;
+    if (spit) c.add(spit);
     for (let k = 0; k < N; k++) {
       later((ANT - 700) * (k / N) + Math.random() * 120, () => {
         if (phase !== 'ant') return;
+        if (isGear) { spit.explode(1 + Math.floor((k / N) * 4)); return; } // sparks spit out of the seam, more and more often
         const a = Math.random() * Math.PI * 2, rad = 280 + Math.random() * 160;
         const s = ui.add.image(SX + Math.cos(a) * rad, tipY + 110 + Math.sin(a) * rad * 0.55, 'spark').setBlendMode('ADD').setTint(k % 4 === 0 ? 0xffd27f : tellColor).setScale(0.8 + Math.random() * 0.8).setAlpha(0);
         c.add(s); sparks.push(s);
@@ -139,22 +182,24 @@ export function playPull(ui, results) {
     rings.clear();
     audio.play('beam', { gap: 0 }); audio.haptic([20, 30, 60]);
     const beamCol = best === 3 ? 0xffd27f : 0x8ff8f2;
-    const flash = ui.add.rectangle(W / 2, H / 2, W, H, best === 3 ? 0xfff0c8 : 0xffffff, 0.55); c.add(flash);
+    const flash = ui.add.rectangle(W / 2, H / 2, W, H, best === 3 ? 0xfff0c8 : 0xffffff, isGear ? 0.4 : 0.55); c.add(flash);
     tw({ targets: flash, alpha: 0, duration: 340, ease: 'Quad.easeOut', onComplete: () => flash.destroy() });
-    const outer = ui.add.image(SX, tipY / 2, 'glow-white').setTint(beamCol).setBlendMode('ADD').setScale(1.9, (tipY / 128) * 1.5).setAlpha(0.95);
-    const core = ui.add.rectangle(SX, tipY / 2, 34, tipY + 20, 0xffffff, 1).setBlendMode('ADD');
-    const bloom = ui.add.image(SX, tipY, 'glow-white').setTint(beamCol).setBlendMode('ADD').setScale(5).setAlpha(0.9);
-    c.add([outer, core, bloom]);
-    tw({ targets: core, scaleX: 2.6, alpha: 0, duration: 700, ease: 'Cubic.easeOut', onComplete: () => core.destroy() });
-    tw({ targets: outer, scaleX: 3.4, alpha: 0, duration: 900, ease: 'Cubic.easeOut', onComplete: () => outer.destroy() });
-    tw({ targets: bloom, scale: 9, alpha: 0, duration: 800, ease: 'Cubic.easeOut', onComplete: () => bloom.destroy() });
-    const burst = ui.add.particles(SX, tipY, 'spark', { speed: { min: 120, max: 520 }, angle: { min: 180, max: 360 }, lifespan: 900, scale: { start: 1.5, end: 0 }, tint: [beamCol, 0xffffff], blendMode: 'ADD', emitting: false });
-    c.add(burst); burst.explode(46);
-    tw({ targets: spire, scale: spire.scale * 0.86, duration: 260, yoyo: true, ease: 'Quad.easeOut' });
-    tw({ targets: [spire, spireHot], alpha: 0.28, duration: 800, delay: 200 });
-    tw({ targets: halo, alpha: 0.18, duration: 800, delay: 200 });
-    tw({ targets: bgGlow, alpha: 0.12, duration: 800 });
-    spireHot.setAlpha(0.8); tw({ targets: spireHot, alpha: 0, duration: 500 });
+    if (isGear) forgeBurst(); else {
+      const outer = ui.add.image(SX, tipY / 2, 'glow-white').setTint(beamCol).setBlendMode('ADD').setScale(1.9, (tipY / 128) * 1.5).setAlpha(0.95);
+      const core = ui.add.rectangle(SX, tipY / 2, 34, tipY + 20, 0xffffff, 1).setBlendMode('ADD');
+      const bloom = ui.add.image(SX, tipY, 'glow-white').setTint(beamCol).setBlendMode('ADD').setScale(5).setAlpha(0.9);
+      c.add([outer, core, bloom]);
+      tw({ targets: core, scaleX: 2.6, alpha: 0, duration: 700, ease: 'Cubic.easeOut', onComplete: () => core.destroy() });
+      tw({ targets: outer, scaleX: 3.4, alpha: 0, duration: 900, ease: 'Cubic.easeOut', onComplete: () => outer.destroy() });
+      tw({ targets: bloom, scale: 9, alpha: 0, duration: 800, ease: 'Cubic.easeOut', onComplete: () => bloom.destroy() });
+      const burst = ui.add.particles(SX, tipY, 'spark', { speed: { min: 120, max: 520 }, angle: { min: 180, max: 360 }, lifespan: 900, scale: { start: 1.5, end: 0 }, tint: [beamCol, 0xffffff], blendMode: 'ADD', emitting: false });
+      c.add(burst); burst.explode(46);
+      tw({ targets: spire, scale: spire.scale * 0.86, duration: 260, yoyo: true, ease: 'Quad.easeOut' });
+      tw({ targets: [spire, spireHot], alpha: 0.28, duration: 800, delay: 200 });
+      tw({ targets: halo, alpha: 0.18, duration: 800, delay: 200 });
+      tw({ targets: bgGlow, alpha: 0.12, duration: 800 });
+      spireHot.setAlpha(0.8); tw({ targets: spireHot, alpha: 0, duration: 500 });
+    }
     // cards drop out of the beam, one after another
     const step = single ? 0 : 70, t0 = 150;
     cards.forEach((cd, k) => later(t0 + k * step, () => dropCard(cd, fast)));
@@ -162,10 +207,53 @@ export function playPull(ui, results) {
     later(dropEnd + 250, startFlips);
   }
 
+  // Forge Burst: the lid is blown off the chest by a column of light. The lid lifts and tips back (it
+  // squashes as it turns away), fades as the open chest (crystals and coins) takes over, and sparks fountain up.
+  function forgeBurst() {
+    const f = forge, hot = best === 3 ? 0xffd27f : best === 2 ? 0xe0b0ff : 0xffe2a6;
+    audio.play('beam', { gap: 0 });
+    f.seamGlow.setAlpha(1); f.seamLine.setAlpha(1);
+    tw({ targets: f.seamLine, alpha: 0, duration: 140 });
+    tw({ targets: f.seamGlow, alpha: 0, duration: 420, delay: 80 });
+    // the lid: from the cracked pose up and back, then gone
+    tw({ targets: f.lidC, y: SEAM_Y - 120, scaleY: 0.38, scaleX: 1.04, angle: -4, duration: 460, ease: 'Cubic.easeOut' });
+    tw({ targets: [f.lidC, f.lidHot], alpha: 0, duration: 240, delay: 230, onComplete: () => f.lidC.setVisible(false) });
+    // the open chest takes over from the body while the light is brightest
+    tw({ targets: f.openC, alpha: 1, duration: 150, delay: 90 });
+    tw({ targets: f.openC, scaleX: CHEST_S * 1.07, scaleY: CHEST_S * 1.07, duration: 330, delay: 90, ease: 'Back.easeOut' });
+    tw({ targets: f.chestC, alpha: 0, duration: 140, delay: 120, onComplete: () => f.chestC.setVisible(false) });
+    f.bodyHot.setAlpha(0.9); tw({ targets: f.bodyHot, alpha: 0, duration: 400 });
+    // light column + bloom out of the opening
+    const col = ui.add.image(SX, SEAM_Y - 150, 'glow-white').setTint(hot).setBlendMode('ADD').setScale(1.5, 4.2).setAlpha(0.95);
+    const core = ui.add.rectangle(SX, SEAM_Y - 140, 26, 340, 0xffffff, 1).setBlendMode('ADD');
+    const bloom = ui.add.image(SX, SEAM_Y - 20, 'glow-white').setTint(hot).setBlendMode('ADD').setScale(4).setAlpha(0.9);
+    c.add([col, core, bloom]);
+    tw({ targets: core, scaleX: 2.8, alpha: 0, duration: 650, ease: 'Cubic.easeOut', onComplete: () => core.destroy() });
+    tw({ targets: col, scaleX: 3.2, alpha: 0, duration: 900, ease: 'Cubic.easeOut', onComplete: () => col.destroy() });
+    tw({ targets: bloom, scale: 9, alpha: 0, duration: 800, ease: 'Cubic.easeOut', onComplete: () => bloom.destroy() });
+    // sparks fountain: gold, ember and teal (crystal glints), thrown up then falling back
+    const fount = ui.add.particles(SX, SEAM_Y - 10, 'spark', { speed: { min: 260, max: 800 }, angle: { min: -128, max: -52 }, gravityY: 980, lifespan: 1500, scale: { start: 1.7, end: 0 }, tint: [0xffd27f, EMBER, TEAL, 0xffffff], blendMode: 'ADD', emitting: false });
+    c.add(fount); fount.explode(70);
+    later(260, () => fount.explode(34)); later(520, () => fount.explode(20));
+    tw({ targets: f.openC, alpha: 0.3, duration: 800, delay: 1000 });
+    tw({ targets: halo, alpha: 0.18, duration: 800, delay: 200 });
+    tw({ targets: bgGlow, alpha: 0.12, duration: 800 });
+  }
+
   function dropCard(cd, fast = false) {
     if (cd.landed) return;
     cd.landed = true;
     const h = cd.holder;
+    if (isGear) {
+      // cards are thrown out of the open chest: up and out in an arc, then they settle in the grid
+      h.setPosition(SX, SEAM_Y - 20).setAlpha(0).setScale(0.35).setAngle(cd.i % 2 ? -50 : 50);
+      ui.tweens.killTweensOf(h);
+      tw({ targets: h, alpha: 1, duration: 120 });
+      const peak = Math.min(cd.cy, SEAM_Y - 150) - 40;
+      tw({ targets: h, y: peak, duration: fast ? 110 : 260, ease: 'Quad.easeOut', onComplete: () => tw({ targets: h, y: cd.cy, duration: fast ? 140 : 420, ease: 'Bounce.easeOut', onComplete: () => audio.play('land', { gap: 40 }) }) });
+      tw({ targets: h, x: cd.cx, scale: 1, angle: 0, duration: fast ? 250 : 680, ease: 'Sine.easeOut' });
+      return;
+    }
     h.setPosition(SX, -CH).setAlpha(0).setScale(0.55).setAngle(cd.i % 2 ? -38 : 38);
     ui.tweens.killTweensOf(h);
     tw({ targets: h, alpha: 1, duration: 140 });
@@ -283,6 +371,10 @@ export function playPull(ui, results) {
     antTw?.stop();
     if (phase === 'ant') {
       phase = 'drop';
+      if (isGear) { // the chest has not opened yet: open it at once
+        ui.tweens.killTweensOf([forge.chestC, forge.lidC, forge.openC, forge.seamGlow, forge.seamLine]);
+        forge.chestC.setVisible(false); forge.lidC.setVisible(false); forge.seamGlow.setAlpha(0); forge.seamLine.setAlpha(0); forge.openC.setAlpha(1);
+      }
       sparks.forEach((s) => s.destroy());
       tw({ targets: fxObjs, alpha: 0.2, duration: 200 });
       rings.clear();

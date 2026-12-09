@@ -1036,6 +1036,7 @@ export default class UIScene extends Phaser.Scene {
     this.reveal.destroy();
     this.reveal = null;
     this.revealCards = null;
+    this.revealForge = null;
     this.screenDirty = true;
   }
 

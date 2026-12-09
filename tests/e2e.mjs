@@ -721,10 +721,26 @@ async function runStage2(url, label, takeShots) {
     check('peek tap slides back to Beacon Call', slid2 > slid1.at && (await bannerNow()) === 'leader');
     await refresh(); await sleep(100);
     check('a plain re-render does not slide', (await ev(() => __BD.ui().gachaSlideAt ?? 0)) === slid2);
-    await ev(() => { window.__gh = null; clearInterval(window.__ghT); window.__ghT = setInterval(() => { const u = __BD.ui(); const g = u.children.list.filter((o) => o.type === 'Container' && o.depth === 51 && !o.active); if (g.length && !window.__gh) window.__gh = { ghosts: g.length, gx: g[0].x, ga: g[0].alpha, nx: u.armoryGrp?.x ?? 0 }; }, 16); });
+    // cube turn: the old face turns away as the new one turns in; both are squashed mid-turn and the old one is gone at the end
+    await ev(() => { window.__tr = null; clearInterval(window.__trT); window.__trT = setInterval(() => { const u = __BD.ui(); const t = u.armoryTurn; if (t && u.armoryGrp && t.p > 0.3 && t.p < 0.7 && !window.__tr) window.__tr = { oldS: t.out.scaleX, newS: u.armoryGrp.scaleX, oldX: t.out.x, newX: u.armoryGrp.x, ghosts: u.children.list.filter((o) => o.type === 'Container' && o.depth === 51).length, oldActive: t.gh.active }; }, 8); });
     await click('Armory Forge', { kind: 'tab', wait: 700 });
-    const gh = await ev(() => { clearInterval(window.__ghT); return window.__gh; });
-    check('both views animate: the old banner slides out as a ghost while the new one slides in', !!gh && gh.ghosts === 1 && gh.ga <= 1 && Math.abs(gh.nx) > 0, JSON.stringify(gh));
+    const gh = await ev(() => { clearInterval(window.__trT); return window.__tr; });
+    check('both views turn together: old face squashes away while the new one squashes in (one ghost, inert)', !!gh && gh.ghosts === 1 && !gh.oldActive && gh.oldS < 1 && gh.newS < 1 && gh.oldS > 0.05 && gh.newS > 0.05 && gh.newX > gh.oldX, JSON.stringify(gh));
+    check('turn is cleaned up afterwards: no ghost, no veil, new face at rest', await ev(() => { const u = __BD.ui(); return !u.armoryTurn && u.children.list.filter((o) => o.type === 'Container' && o.depth === 51).length === 0 && u.armoryGrp.x === 0 && u.armoryGrp.scaleX === 1 && !u.armoryGrp.veil; }));
+    // rapid taps and swipes: never more than one ghost, never anything left behind
+    {
+      const tabAt = async (label) => { const c = await ev((l) => __BD.controls().find((x) => x.kind === 'tab' && x.label === l), label); await page.mouse.click(c.x, c.y); };
+      let maxGhosts = 0;
+      await ev(() => { window.__mg = 0; clearInterval(window.__mgT); window.__mgT = setInterval(() => { const n = __BD.ui().children.list.filter((o) => o.type === 'Container' && o.depth === 51).length; if (n > window.__mg) window.__mg = n; }, 8); });
+      for (const l of ['Beacon Call', 'Armory Forge', 'Beacon Call', 'Gear', 'Leaders', 'Armory Forge', 'Beacon Call', 'Armory Forge']) { await tabAt(l); await sleep(70); }
+      await sleep(700);
+      maxGhosts = await ev(() => { clearInterval(window.__mgT); return window.__mg; });
+      check('8 rapid tab taps: never more than one ghost, and none left at the end', maxGhosts <= 1 && await ev(() => { const u = __BD.ui(); return !u.armoryTurn && u.children.list.filter((o) => o.type === 'Container' && o.depth === 51).length === 0 && u.armoryGrp.x === 0 && u.armoryGrp.scaleX === 1; }), 'max ghosts ' + maxGhosts);
+      const kids0 = await ev(() => __BD.ui().screen.container.list.length);
+      await ev(() => __BD.ui().renderScreen()); await sleep(100);
+      check('after the rapid taps the screen holds exactly what a fresh render holds', (await ev(() => __BD.ui().screen.container.list.length)) === kids0, String(kids0));
+      await click('Armory Forge', { kind: 'tab', wait: 700 });
+    }
     check('slide ghost is cleaned up afterwards', await ev(() => __BD.ui().children.list.filter((o) => o.type === 'Container' && o.depth === 51).length === 0));
     await click('banner-peek-leader', { wait: 560 });
     // pull animation: card backs per banner, big cards, Reveal All
@@ -740,6 +756,13 @@ async function runStage2(url, label, takeShots) {
     await ev(() => { __BD.store.state.resources.cores = 30; __BD.ui().renderScreen(); }); await sleep(300);
     await click('Pull x1  ·  1 Core', { wait: 700 });
     const rv2 = await ev(() => { const u = __BD.ui(); return { n: u.revealCards?.length, back: u.revealCards?.[0]?.back.texture.key, w: Math.round(u.revealCards?.[0]?.back.displayWidth) }; });
+    const fg0 = await ev(() => { const f = __BD.ui().revealForge; return f ? { lid: f.lidC.visible, open: f.openC.alpha, y: f.lidC.y } : null; });
+    check('Armory Forge pull shows the chest (lid on, chest closed) while it charges; Beacon Call has none', !!fg0 && fg0.lid && fg0.open === 0, JSON.stringify(fg0));
+    await sleep(650);
+    const fg1 = await ev(() => { const f = __BD.ui().revealForge; return f ? { lid: f.lidC.visible, ly: f.lidC.y, seam: f.seamGlow.alpha } : null; });
+    await sleep(700);
+    const fg2 = await ev(() => { const f = __BD.ui().revealForge; return f ? { lidY: f.lidC.y, lidA: f.lidC.alpha, lidS: f.lidC.scaleY, open: f.openC.alpha, body: f.chestC.visible } : null; });
+    check('the chest lid really lifts: it cracks open during the charge, then rises, squashes and fades while the open chest takes over', !!fg1 && fg1.seam > 0.3 && !!fg2 && fg2.open > 0.5 && fg2.lidY < fg1.ly - 20, JSON.stringify([fg1, fg2]));
     check('Armory Forge pull uses the forge-crest card back (x1, big card)', rv2.n === 1 && rv2.back === 'cardback-gear' && rv2.w >= 280, JSON.stringify(rv2));
     await ev(() => __BD.ui().closeReveal()); await sleep(300);
     await click('Beacon Call', { kind: 'tab', wait: 600 });
