@@ -13,36 +13,97 @@ function tabIndex(st) {
   if (st.armoryTab === 'missing') return (st.missingFrom === 'gear' ? 1 : 0) + 0.5;
   return st.armoryTab === 'gear' ? 1 : 0;
 }
-const SLIDE_MS = 420, SLIDE_PX = 110;
+const SLIDE_MS = 420, VIEW_W = 720;
 
-// Switch what the Armory shows. The old view slides and fades out while the new one slides and fades
-// in (direction follows the tab order), so tabs, swipes, peek taps and sub-screens all feel the same.
+// Switch what the Armory shows, as a turn of a cube from one face to the next. The old view turns
+// away while the new one turns in, in one motion (direction follows the tab order). Both faces are
+// plain containers scaled in x around a shared corner (an orthographic cube turn: no render
+// textures, no snapshots), so the old face is the real old content, and it is destroyed at the end.
 export function navTo(ui, api, st, apply) {
+  endTurn(ui); // a turn still running is finished on the spot: never two ghosts at once
   const before = tabIndex(st);
   apply();
   const after = tabIndex(st);
   if (after === before) { api.rerender(); return; }
   const dir = after > before ? 1 : -1;
-  ghostOutGroup(ui, dir);
-  st.armoryAnim = dir;
-  api.rerender();
+  const turn = startTurn(ui, dir);
+  api.rerender(); // builds the new face (renderArmory adopts the turn and sets its start pose)
+  if (turn) {
+    // the rebuild is the heavy frame: start the clock on the next one so the turn is not eaten by it
+    turn.timer = ui.time.delayedCall(0, () => {
+      if (ui.armoryTurn !== turn) return;
+      turn.tween = ui.tweens.add({
+        targets: turn, p: 1, duration: SLIDE_MS, ease: 'Sine.easeInOut',
+        onUpdate: () => {
+          // the screen was closed or swapped under us, or the new face is gone: drop the old face now
+          if (ui.armoryTurn !== turn || ui.screen?.id !== 'armory' || !ui.armoryGrp?.active) { endTurn(ui); return; }
+          poseTurn(ui);
+        },
+        onComplete: () => { if (ui.armoryTurn === turn) endTurn(ui); },
+      });
+      ui.gachaSlideAt = Date.now();
+    });
+  }
 }
 
-function ghostOutGroup(ui, dir) {
+// lift the current face out of the screen into a ghost container that holds only that face
+function startTurn(ui, dir) {
   const g = ui.armoryGrp;
-  if (!g || !g.active || !g.parentContainer || REDUCED_MOTION) return;
+  if (!g || !g.active || !g.parentContainer || REDUCED_MOTION) return null;
   const par = g.parentContainer, ty = par.getWorldTransformMatrix().ty;
   par.remove(g);
   const gh = ui.add.container(0, ty).setDepth(51);
   gh.add(g);
+  // the face is clipped to the area under the tab row (content scrolled out of view stays hidden)
   const top = ui.armoryTop ?? ui.area.y, ar = ui.area;
-  const mg = ui.make.graphics({}, false).fillRect(0, top, 720, ar.y + ar.h - top);
+  const mg = ui.make.graphics({}, false).fillRect(0, top, VIEW_W, ar.y + ar.h - top);
   gh.setMask(mg.createGeometryMask());
   const off = (o) => { o.disableInteractive?.(); o.list?.forEach(off); };
   off(gh); gh.setActive(false);
-  ui.tweens.add({ targets: gh, x: -dir * SLIDE_PX, alpha: 0, duration: SLIDE_MS, ease: 'Sine.easeInOut', onComplete: () => { mg.destroy(); gh.destroy(); } });
-  gh.once('destroy', () => ui.tweens.killTweensOf(gh));
   ui.armoryGrp = null;
+  const turn = { dir, p: 0, gh, mg, out: g, tween: null, timer: null };
+  ui.armoryTurn = turn;
+  return turn;
+}
+
+// a darkening veil on a face, stronger the further it has turned away (the one cheap depth cue)
+function veil(face, top, a) {
+  if (!face.veil || !face.veil.scene) {
+    face.veil = face.scene.add.rectangle(0, top - 8, VIEW_W, 2400, 0x05070a, 0).setOrigin(0, 0);
+    face.veil.noScrollMeasure = true;
+    face.add(face.veil);
+  }
+  face.veil.setAlpha(a);
+}
+
+// pose both faces for progress p (0 = old face front-on, 1 = new face front-on)
+function poseTurn(ui, shade = true) {
+  const t = ui.armoryTurn, nw = ui.armoryGrp;
+  if (!t || !nw?.active) return;
+  const th = t.p * Math.PI / 2, co = Math.max(0.001, Math.cos(th)), si = Math.max(0.001, Math.sin(th));
+  const half = VIEW_W / 2, corner = half + half * (Math.cos(th) - Math.sin(th));
+  let oldX, newX;
+  if (t.dir > 0) { oldX = half - half * (Math.sin(th) + Math.cos(th)); newX = corner; }
+  else { oldX = VIEW_W - corner; newX = half - half * (Math.cos(th) + Math.sin(th)); }
+  t.out.setPosition(oldX, 0).setScale(co, 1);
+  nw.setPosition(newX, 0).setScale(si, 1);
+  if (!shade) return; // (during a rebuild the veil is left out: it must not count as scrollable content)
+  const top = ui.armoryTop ?? ui.area.y;
+  veil(t.out, top, 0.5 * Math.sin(th)); veil(nw, top, 0.5 * Math.cos(th));
+}
+
+// finish a turn: the old face is destroyed, the new one is reset to rest. Nothing is left behind.
+function endTurn(ui) {
+  const t = ui.armoryTurn;
+  if (!t) return;
+  ui.armoryTurn = null;
+  t.timer?.remove(false);
+  if (t.tween) { t.tween.stop(); t.tween.destroy?.(); }
+  ui.tweens.killTweensOf(t);
+  if (t.gh?.scene) { t.gh.clearMask(false); t.gh.destroy(); }
+  t.mg?.destroy();
+  const g = ui.armoryGrp;
+  if (g?.active) { g.setPosition(0, 0).setScale(1, 1); g.veil?.destroy(); g.veil = null; }
 }
 
 function helpButton(ui, c, a, api, st) {
@@ -84,13 +145,8 @@ export function renderArmory(ui, c, a, api, st) {
   ui.armoryGrp = grp; ui.armoryTop = y0 - 6;
   grp.once('destroy', () => ui.tweens.killTweensOf(grp));
   ({ leaders: renderLeaders, gear: renderGear, recruit: renderRecruit, missing: renderMissing })[st.armoryTab ?? 'recruit'](ui, grp, a, api, st, y0);
-  const dir = st.armoryAnim ?? 0; st.armoryAnim = 0;
-  if (dir && !REDUCED_MOTION) {
-    grp.setPosition(dir * SLIDE_PX, 0).setAlpha(0);
-    ui.tweens.add({ targets: grp, x: 0, duration: SLIDE_MS, ease: 'Cubic.easeInOut' });
-    ui.tweens.add({ targets: grp, alpha: 1, duration: SLIDE_MS * 0.8, ease: 'Sine.easeOut' });
-    ui.gachaSlideAt = Date.now();
-  }
+  // a turn is under way (navTo, or a refresh that landed in the middle of one): the new face joins it
+  if (ui.armoryTurn) poseTurn(ui, false);
 }
 
 // "?" popup: all the how-to text for the screen you are on
@@ -280,7 +336,6 @@ function renderRecruit(ui, c, a, api, st, y0) {
   const isL = bid === 'leader', B = GACHA.banners[bid];
   const other = isL ? 'gear' : 'leader';
   const go = (id) => { if (!BANNER_IDS.includes(id) || id === st.gachaBanner) return; audio.play('open'); navTo(ui, api, st, () => { st.gachaBanner = id; }); };
-  const nL = Object.keys(store.state.leaders).length, nG = GEAR_IDS.filter((id) => store.state.gear[id]).length;
 
   // --- layout (pull buttons sit right under the featured item; the pool and odds go below them)
   const fid = GACHA.featured[bid], FD = isL ? LEADERS[fid] : GEAR[fid], FR = RARITY[FD.rarity];
@@ -355,7 +410,6 @@ function renderRecruit(ui, c, a, api, st, y0) {
   drawBar(pb, sx + sw - bw + 20, yb + 122, bw - 40, 10, bs.sinceLegendary / GACHA.pityLegendary, { color: SKIN.gold });
 
   // --- pool strip (featured shown above, not repeated)
-  sectionHeader(ui, c, sx, ly, isL ? `POOL · ${nL}/${LEADER_IDS.length} RECRUITED` : `POOL · ${nG}/${GEAR_IDS.length} FOUND`, { w: sw - 150, size: 16 });
   const odT = text(ui, sx + sw, ly - 2, 'Odds & pity ›', 19, PALETTE.textCyan, { fontStyle: 'bold' }).setOrigin(1, 0); c.add(odT);
   const oz = tapZone(ui, c, odT.x - odT.width - 14, ly - 18, odT.width + 24, 58, () => openOdds(ui, api, bid), `odds-${bid}`);
   oz.oddsFor = bid;
