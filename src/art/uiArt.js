@@ -30,6 +30,10 @@ import troopSentinel from './ui/troop-sentinel.webp';
 import troopBearer from './ui/troop-bearer.webp';
 import troopVoyager from './ui/troop-voyager.webp';
 import bannerBeaconCall from './ui/banner-beacon-call.webp';
+// Armory pull animation: painted card backs (Beacon sigil / forge crest) + the gold card-front frame
+import cardbackLeader from './ui/cardback-leader.webp';
+import cardbackGear from './ui/cardback-gear.webp';
+import cardfrontFrame from './ui/cardfront-frame.webp';
 // Stage 9b: painted leader busts + gear icons (tools/process_stage9b.py)
 const PAINTED = import.meta.glob(['./ui/leader-*.webp', './ui/gear-*.webp', './ui/item-*.webp', './ui/more-leaders.webp', './ui/ic-*.webp', './ui/node-*.webp'], { eager: true, import: 'default' });
 const paintedUrls = Object.fromEntries(Object.entries(PAINTED).map(([f, url]) => {
@@ -39,7 +43,7 @@ const paintedUrls = Object.fromEntries(Object.entries(PAINTED).map(([f, url]) =>
 
 export const UI_ART_URLS = {
   ...paintedUrls,
-  'troop-sentinel': troopSentinel, 'troop-bearer': troopBearer, 'troop-voyager': troopVoyager, 'banner-beacon-call': bannerBeaconCall,
+  'troop-sentinel': troopSentinel, 'troop-bearer': troopBearer, 'troop-voyager': troopVoyager, 'banner-beacon-call': bannerBeaconCall, 'cardback-leader': cardbackLeader, 'cardback-gear': cardbackGear, 'cardfront-frame': cardfrontFrame,
   'nav-world': navWorld, 'nav-troops': navTroops, 'nav-armory': navArmory,
   'nav-squads': navSquads, 'nav-more': navMore,
   'hud-base-emblem': hudBaseEmblem, 'more-research': moreResearch, 'more-events': moreEvents, 'hud-energy': hudEnergy, 'hud-alloy': hudAlloy, 'hud-shards': hudShards,

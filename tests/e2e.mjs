@@ -590,7 +590,11 @@ async function runStage2(url, label, takeShots) {
     check('Armory tab opens', await ev(() => __BD.ui().screen?.id === 'armory'));
     await click('Beacon Call', { kind: 'tab' });
     await ev(() => { __BD.store.state.resources.shards = 500; __BD.store.state.resources.cores = 15; __BD.store.setSeed(2026); }); await refresh();
-    check('Recruitment shows the How to earn Cores panel', await ev(() => { const t = []; const w = (o) => { if (o.text !== undefined) t.push(o.text); (o.list ?? []).forEach(w); }; w(__BD.ui().screen.container); return t.includes('HOW TO EARN BEACON CORES') && t.some((x) => /Daily login/.test(x)); }));
+    check('Recruitment keeps the how-to text off the screen (it lives behind the ? button)', await ev(() => { const t = []; const w = (o) => { if (o.text !== undefined) t.push(o.text); (o.list ?? []).forEach(w); }; w(__BD.ui().screen.container); return !t.includes('HOW TO EARN BEACON CORES') && !t.some((x) => /Daily login/.test(x)) && !t.some((x) => /SWIPE FOR/.test(x)); }));
+    await click('help-armory', { kind: 'zone', wait: 450 });
+    check('? opens a popup with How to earn Beacon Cores', await ev(() => { const t = []; const w = (o) => { if (o.text !== undefined) t.push(o.text); (o.list ?? []).forEach(w); }; w(__BD.ui().modal); return t.includes('How it works') && t.includes('HOW TO EARN BEACON CORES') && t.some((x) => /Daily login/.test(x)); }));
+    await click('Close', { kind: 'button', wait: 500 });
+    check('the ? popup closes', await ev(() => !__BD.ui().modal));
     await click('Pull x10  ·  10 Cores', { wait: 500 });
     s = await state();
     check('x10 pull costs 10 Beacon Cores (Shards untouched)', s.resources.cores === 5 && s.resources.shards >= 500 && s.resources.shards < 500.5, `cores ${s.resources.cores} shards ${s.resources.shards.toFixed(2)}`);
@@ -675,15 +679,15 @@ async function runStage2(url, label, takeShots) {
     const lp = await ev(() => __BD.store.pityLeft('leader'));
     check('Beacon Call shows a pity line under each pull button (real thresholds)', lines0.length === 2 && lines0.some(([k, v]) => k === 'leader:epic' && v === `Epic+ guaranteed in ${lp.epic} pull${lp.epic === 1 ? '' : 's'}`) && lines0.some(([k, v]) => k === 'leader:legendary' && /^Legendary guaranteed in \d+ pulls?$/.test(v)), JSON.stringify(lines0));
     check('both pull buttons show their Beacon Core cost; odds link + peek present', await ev(() => { const L = __BD.controls().map((c) => c.label); return L.includes('Pull x1  ·  1 Core') && L.includes('Pull x10  ·  10 Cores') && L.includes('odds-leader') && L.includes('banner-peek-gear') && L.includes('Beacon Call') && L.includes('Armory Forge'); }));
-    await click('Armory Forge', { kind: 'tab', wait: 400 });
+    await click('Armory Forge', { kind: 'tab', wait: 560 });
     check('tab switches to Armory Forge', (await bannerNow()) === 'gear' && (await ev(() => __BD.controls().some((c) => c.label === 'odds-gear'))));
     await click('odds-gear', { kind: 'zone', wait: 500 });
     check('odds link opens the Armory Forge odds', await ev(() => { const t = []; const w = (o) => { if (o.text !== undefined) t.push(o.text); (o.list ?? []).forEach(w); }; w(__BD.ui().modal); return t.includes('Armory Forge · Odds') && t.some((x) => /Legendary  2%/.test(x)); }));
     await ev(() => __BD.ui().closeModal(true)); await sleep(200);
-    await click('Beacon Call', { kind: 'tab', wait: 400 });
+    await click('Beacon Call', { kind: 'tab', wait: 560 });
     check('tab switches back to Beacon Call', (await bannerNow()) === 'leader');
     const hero = async () => ev(() => { const b = __BD.ui().gachaSwipe.bounds(); return __BD.gameToPage(b.x + b.width / 2, b.y + 150); });
-    const mdrag = async (x0, y0, x1, y1) => { await page.mouse.move(x0, y0); await page.mouse.down(); for (let k = 1; k <= 8; k++) { await page.mouse.move(x0 + (x1 - x0) * k / 8, y0 + (y1 - y0) * k / 8); await sleep(16); } await page.mouse.up(); await sleep(450); };
+    const mdrag = async (x0, y0, x1, y1) => { await page.mouse.move(x0, y0); await page.mouse.down(); for (let k = 1; k <= 8; k++) { await page.mouse.move(x0 + (x1 - x0) * k / 8, y0 + (y1 - y0) * k / 8); await sleep(16); } await page.mouse.up(); await sleep(600); };
     let h = await hero();
     await mdrag(h.x + 100, h.y, h.x - 100, h.y + 6);
     check('mouse drag left on the banner switches to Armory Forge', (await bannerNow()) === 'gear');
@@ -694,7 +698,7 @@ async function runStage2(url, label, takeShots) {
     const tdrag = async (x0, y0, x1, y1) => {
       await cdp2.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] });
       for (let k = 1; k <= 8; k++) { await cdp2.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (x1 - x0) * k / 8, y: y0 + (y1 - y0) * k / 8 }] }); await sleep(16); }
-      await cdp2.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(450);
+      await cdp2.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(600);
     };
     h = await hero();
     await tdrag(h.x + 100, h.y, h.x - 100, h.y);
@@ -710,13 +714,58 @@ async function runStage2(url, label, takeShots) {
     const slid0 = await ev(() => __BD.ui().gachaSlideAt ?? 0);
     await click('Armory Forge', { kind: 'tab', wait: 60 });
     const slid1 = await ev(() => ({ at: __BD.ui().gachaSlideAt ?? 0, moving: __BD.ui().tweens.getTweens().length }));
-    await sleep(400);
+    await sleep(560);
     check('tab switch slides the new banner in', slid1.at > slid0 && (await bannerNow()) === 'gear', JSON.stringify(slid1));
-    await click('banner-peek-leader', { wait: 400 });
+    await click('banner-peek-leader', { wait: 560 });
     const slid2 = await ev(() => __BD.ui().gachaSlideAt ?? 0);
     check('peek tap slides back to Beacon Call', slid2 > slid1.at && (await bannerNow()) === 'leader');
     await refresh(); await sleep(100);
     check('a plain re-render does not slide', (await ev(() => __BD.ui().gachaSlideAt ?? 0)) === slid2);
+    await ev(() => { window.__gh = null; clearInterval(window.__ghT); window.__ghT = setInterval(() => { const u = __BD.ui(); const g = u.children.list.filter((o) => o.type === 'Container' && o.depth === 51 && !o.active); if (g.length && !window.__gh) window.__gh = { ghosts: g.length, gx: g[0].x, ga: g[0].alpha, nx: u.armoryGrp?.x ?? 0 }; }, 16); });
+    await click('Armory Forge', { kind: 'tab', wait: 700 });
+    const gh = await ev(() => { clearInterval(window.__ghT); return window.__gh; });
+    check('both views animate: the old banner slides out as a ghost while the new one slides in', !!gh && gh.ghosts === 1 && gh.ga <= 1 && Math.abs(gh.nx) > 0, JSON.stringify(gh));
+    check('slide ghost is cleaned up afterwards', await ev(() => __BD.ui().children.list.filter((o) => o.type === 'Container' && o.depth === 51).length === 0));
+    await click('banner-peek-leader', { wait: 560 });
+    // pull animation: card backs per banner, big cards, Reveal All
+    await ev(() => { __BD.store.state.resources.cores = 30; __BD.ui().renderScreen(); }); await sleep(300);
+    await click('Pull x10  ·  10 Cores', { wait: 700 });
+    const rv = await ev(() => { const u = __BD.ui(); return { n: u.revealCards?.length, back: u.revealCards?.[0]?.back.texture.key, w: Math.round(u.revealCards?.[0]?.back.displayWidth) }; });
+    check('Beacon Call pull uses the Beacon-sigil card back (x10, 156px cards)', rv.n === 10 && rv.back === 'cardback-leader' && rv.w >= 150, JSON.stringify(rv));
+    await click('Reveal All', { wait: 1500 });
+    check('Reveal All shows every card face-up and offers Continue', await ev(() => __BD.ui().revealCards.every((c) => c.shown) && __BD.controls().some((c) => c.label === 'Continue')));
+    await click('Continue', { wait: 600 });
+    check('pull animation closes', await ev(() => __BD.ui().reveal === null));
+    await click('Armory Forge', { kind: 'tab', wait: 600 });
+    await ev(() => { __BD.store.state.resources.cores = 30; __BD.ui().renderScreen(); }); await sleep(300);
+    await click('Pull x1  ·  1 Core', { wait: 700 });
+    const rv2 = await ev(() => { const u = __BD.ui(); return { n: u.revealCards?.length, back: u.revealCards?.[0]?.back.texture.key, w: Math.round(u.revealCards?.[0]?.back.displayWidth) }; });
+    check('Armory Forge pull uses the forge-crest card back (x1, big card)', rv2.n === 1 && rv2.back === 'cardback-gear' && rv2.w >= 280, JSON.stringify(rv2));
+    await ev(() => __BD.ui().closeReveal()); await sleep(300);
+    await click('Beacon Call', { kind: 'tab', wait: 600 });
+    // owned-only collections + the Not-yet-found screen
+    await click('Leaders', { kind: 'tab', wait: 600 });
+    const own = await ev(() => Object.keys(__BD.store.state.leaders).length);
+    const lz = await ev(() => __BD.controls().filter((c) => c.kind === 'zone' && /^leader-/.test(c.label)).map((c) => c.label.slice(7)));
+    check('Leaders shows owned leaders only', lz.length === own && own > 0 && (await ev((ids) => ids.every((id) => !!__BD.store.state.leaders[id]), lz)), JSON.stringify([own, lz]));
+    check('Leaders screen has a clear "Not yet found" button', await ev(() => __BD.controls().some((c) => c.kind === 'button' && /^Not yet found/.test(c.label))));
+    await ev(() => { const b = __BD.controls().find((c) => /^Not yet found/.test(c.label)); window.__nf = b; }); const nfb = await ev(() => window.__nf); await page.mouse.click(nfb.x, nfb.y); await sleep(700);
+    const miss = await ev(() => { const u = __BD.ui(); const ts = []; const w = (o) => { if (o.poolTile) ts.push(o.poolTile); (o.list ?? []).forEach(w); }; w(u.screen.container); return { tab: u.screenState.armoryTab, from: u.screenState.missingFrom, ids: ts.map((t) => t.id), allUnowned: ts.every((t) => !t.own), owned: Object.keys(__BD.store.state.leaders).concat(Object.keys(__BD.store.state.gear)) }; });
+    check('Not yet found lists only items you do not own (leaders and gear)', miss.tab === 'missing' && miss.from === 'leaders' && miss.ids.length > 0 && miss.allUnowned && miss.ids.every((id) => !miss.owned.includes(id)) && miss.ids.length === (11 - own) + (await ev(() => Object.keys(__BD.store.state.gear).filter((k) => __BD.store.state.gear[k] > 0).length === 0 ? 9 : 9 - Object.keys(__BD.store.state.gear).filter((k) => __BD.store.state.gear[k] > 0).length)), JSON.stringify(miss));
+    await click('help-armory', { kind: 'zone', wait: 450 });
+    check('? works on the Not yet found screen', await ev(() => { const t = []; const w = (o) => { if (o.text !== undefined) t.push(o.text); (o.list ?? []).forEach(w); }; w(__BD.ui().modal); return t.includes('NOT YET FOUND'); }));
+    await click('Close', { kind: 'button', wait: 500 });
+    await click('‹  Back to Leaders', { kind: 'button', wait: 700 });
+    check('Back returns to Leaders', await ev(() => __BD.ui().screenState.armoryTab === 'leaders'));
+    await click('help-armory', { kind: 'zone', wait: 450 });
+    check('? works on Leaders', await ev(() => { const t = []; const w = (o) => { if (o.text !== undefined) t.push(o.text); (o.list ?? []).forEach(w); }; w(__BD.ui().modal); return t.includes('LEADERS'); }));
+    await click('Close', { kind: 'button', wait: 500 });
+    await click('Gear', { kind: 'tab', wait: 600 });
+    const ownG = await ev(() => Object.keys(__BD.store.state.gear).filter((k) => __BD.store.state.gear[k] > 0).length);
+    const gz = await ev(() => __BD.controls().filter((c) => c.kind === 'zone' && /^gearcard-/.test(c.label)).map((c) => c.label.slice(9)));
+    check('Gear shows owned gear only, with a Not yet found button', gz.length === ownG && (await ev((ids) => ids.every((id) => __BD.store.state.gear[id] > 0), gz)) && (await ev(() => __BD.controls().some((c) => /^Not yet found/.test(c.label)))), JSON.stringify([ownG, gz]));
+    check('Gear tab reads "N item(s)" with correct grammar', await ev(() => { const t = []; const w = (o) => { if (o.text !== undefined) t.push(o.text); (o.list ?? []).forEach(w); }; w(__BD.ui().screen.container); return !t.some((x) => /^1 items$/.test(x)) && t.some((x) => /^\d+ items?$/.test(x)); }));
+    check('pull buttons sit high on Beacon Call (visible without scrolling)', await (async () => { await click('Beacon Call', { kind: 'tab', wait: 650 }); return ev(() => { const b = __BD.controls().find((c) => c.label === 'Pull x10  ·  10 Cores'); return !!b && b.y < 520; }); })());
     h = await hero();
     await page.mouse.click(h.x, h.y); await sleep(350);
     await tdrag(h.x, h.y, h.x + 4, h.y + 2);
@@ -1763,7 +1812,8 @@ async function runStage5(url, label, takeShots) {
     // judged on the game's own schedule (out + back in game seconds), so a stalled test box can't fail it; wall time is informational
     const hm = await ev(() => window.__huntMarch), huntWall = Date.now() - huntT0;
     check('first hunt resolves fast (march out + back ≤ 20 s of game time; well under a minute of play)', !!hm && hm.travel + hm.back <= 20, JSON.stringify({ ...hm, wallMs: huntWall }));
-    check('onboarding 7→8: first pull is a guaranteed Kael, assigned to Alpha (reveal sound)', await walkTo('beacon2', 80) && !!(await state()).leaders.kael && (await state()).squads.alpha.leader === 'kael' && ((await au()).byName.reveal ?? 0) >= 1);
+    { const w = await walkTo('beacon2', 80); const st5 = await state(); const rv = ((await au()).byName.reveal ?? 0);
+      check('onboarding 7→8: first pull is a guaranteed Kael, assigned to Alpha (reveal sound)', w && !!st5.leaders.kael && st5.squads.alpha.leader === 'kael' && rv >= 1, JSON.stringify({ w, kael: !!st5.leaders.kael, lead: st5.squads.alpha.leader, rv, t: await tut(), reveal: await ev(() => !!__BD.ui().reveal), ctl: (await ev(() => __BD.controls())).map((c) => c.label).slice(-8) })); }
     check('onboarding 8→9: Beacon Lv 2', await walkTo('missions', 40) && (await state()).beacon.level >= 2);
     const res0 = (await state()).resources;
     check('onboarding 9→done: Missions opened, chest celebration', await walkTo('done', 40));

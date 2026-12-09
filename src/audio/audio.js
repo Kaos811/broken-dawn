@@ -209,6 +209,11 @@ const SFX = {
   train: (A, t) => { A.tone(t, { f: NOTE(67), type: 'square', dur: 0.08, vol: 0.08, filter: { f: 2500 } }); A.tone(t + 0.09, { f: NOTE(74), type: 'square', dur: 0.12, vol: 0.08, filter: { f: 2500 } }); },
   research: (A, t) => { A.tone(t, { f: 500, f2: 1600, type: 'sine', dur: 0.5, vol: 0.12 }); [76, 79, 83].forEach((n, i) => A.tone(t + 0.15 + i * 0.09, { f: NOTE(n), type: 'sine', dur: 0.4, vol: 0.09 })); },
   reveal: (A, t, o) => { const k = { common: 1, rare: 2, epic: 3, legendary: 5 }[o.rarity] ?? 1; for (let i = 0; i < k; i++) A.tone(t + i * 0.06, { f: NOTE(72 + [0, 4, 7, 12, 16][i]), type: 'triangle', dur: 0.3 + i * 0.05, vol: 0.12 }); if (k >= 3) A.hiss(t, { dur: 0.5, vol: 0.06, f: 5000 }); },
+  // pull animation (all synthesized, so $0): rising charge, beam boom, card landing, card flip
+  charge: (A, t, o) => { const d = o.dur ?? 1.8; A.tone(t, { f: 110, f2: 960, type: 'sine', dur: d, vol: 0.07, a: 0.2 }); A.tone(t, { f: 220, f2: 1440, type: 'triangle', dur: d, vol: 0.03, a: 0.4 }); A.hiss(t, { dur: d, vol: 0.05, f: 400, f2: 5200, type: 'bandpass' }); },
+  beam: (A, t) => { A.tone(t, { f: 95, f2: 38, type: 'sine', dur: 0.55, vol: 0.34, a: 0.003 }); A.hiss(t, { dur: 0.5, vol: 0.15, f: 900, f2: 7000, type: 'bandpass' }); A.tone(t, { f: 1320, f2: 330, type: 'triangle', dur: 0.4, vol: 0.06 }); },
+  land: (A, t) => A.tone(t, { f: 160, f2: 70, type: 'triangle', dur: 0.09, vol: 0.07 }),
+  flip: (A, t) => { A.hiss(t, { dur: 0.05, vol: 0.07, f: 3500 }); A.tone(t, { f: 520, f2: 760, type: 'sine', dur: 0.06, vol: 0.05 }); },
   march: (A, t) => { A.tone(t, { f: 196, type: 'sawtooth', dur: 0.32, vol: 0.12, filter: { f: 900 } }); A.tone(t + 0.12, { f: 294, type: 'sawtooth', dur: 0.3, vol: 0.1, filter: { f: 1100 } }); },
   hit: (A, t) => { A.hiss(t, { dur: 0.06, vol: 0.14, f: 1800 }); A.tone(t, { f: 160, f2: 70, type: 'square', dur: 0.06, vol: 0.08, filter: { f: 900 } }); },
   crit: (A, t) => { A.hiss(t, { dur: 0.12, vol: 0.2, f: 1200 }); A.tone(t, { f: 1600, f2: 900, type: 'square', dur: 0.12, vol: 0.08, filter: { f: 4000 } }); },

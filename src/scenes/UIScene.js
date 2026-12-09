@@ -9,6 +9,7 @@ import { statLine, priceTag, sectionHeader, tile } from '../ui/kit.js';
 import { installScrolling, scrollify } from '../ui/scroll.js';
 import { renderTroops } from '../ui/screens/troops.js';
 import { renderSquads } from '../ui/screens/squads.js';
+import { playPull } from '../ui/pullAnim.js';
 import { renderArmory, resultTag, dupNote, drawCoreIcon } from '../ui/screens/armory.js';
 import { gearTexture, leaderBig } from '../art/portraits.js';
 import { RARITY, LEADERS, GEAR, CORES, INFIRMARY, STAMINA, CREATURES, SQUADS as SQ } from '../config.js';
@@ -875,13 +876,14 @@ export default class UIScene extends Phaser.Scene {
     this.game.events.emit('ui:moveDone');
     Object.assign(this.screenState, opts);
     if (!this.screen || this.screen.id !== id) {
-      this.screen?.container.destroy();
+      // the old screen stays put (inert) underneath while the new one eases in over it, then it is removed
+      if (this.screen) this.retireScreen(this.screen.container, 420);
       const c = this.add.container(0, 0).setDepth(50);
       this.screen = { id, container: c, dyn: [] };
       for (const k of Object.keys(this.scrollPos)) if (k.startsWith(`${id}:`)) delete this.scrollPos[k];
       if (id !== 'squads') this.screenState.edit = null;
       // transition: quick fade (no movement, so taps always land where the controls are drawn)
-      c.alpha = 0; this.tweens.add({ targets: c, alpha: 1, duration: 140, ease: 'Quad.easeOut' });
+      c.alpha = 0; this.tweens.add({ targets: c, alpha: 1, duration: REDUCED_MOTION ? 80 : 420, ease: 'Sine.easeInOut' });
       audio.play('open');
     }
     this.activeTab = this.tabFor(id); this.drawNav();
@@ -940,7 +942,7 @@ export default class UIScene extends Phaser.Scene {
 
   closeScreen() {
     if (!this.screen) return;
-    this.ghostOut(this.screen.container);
+    this.ghostOut(this.screen.container, false, 400);
     this.screen = null;
     this.screenState.edit = null;
     this.activeTab = this.worldMode ? 'world' : 'base'; this.drawNav();
@@ -954,7 +956,7 @@ export default class UIScene extends Phaser.Scene {
     if (this.scene.isSleeping('World')) this.scene.wake('World');
     else if (!this.scene.isActive('World')) this.scene.run('World');
     this.scene.sleep('Base');
-    this.scene.get('World').cameras?.main?.fadeIn(220, 7, 9, 13);
+    this.scene.get('World').cameras?.main?.fadeIn(REDUCED_MOTION ? 120 : 400, 7, 9, 13);
     audio.play('open');
     this.worldHud.show();
     this.activeTab = 'world'; this.drawNav();
@@ -966,7 +968,7 @@ export default class UIScene extends Phaser.Scene {
     this.worldHud.hide();
     this.scene.sleep('World');
     this.scene.wake('Base');
-    this.scene.get('Base').cameras?.main?.fadeIn(220, 7, 9, 13);
+    this.scene.get('Base').cameras?.main?.fadeIn(REDUCED_MOTION ? 120 : 400, 7, 9, 13);
     this.activeTab = this.tabFor(this.screen?.id) ?? 'base'; this.drawNav();
   }
 
@@ -1023,99 +1025,7 @@ export default class UIScene extends Phaser.Scene {
   }
 
   // ------------------------------------------------ gacha reveal -----
-  playReveal(results) {
-    this.closeModal(true);
-    const c = this.add.container(0, 0).setDepth(300);
-    this.reveal = c;
-    const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x020305, 0.9).setInteractive();
-    c.add(dim);
-    const rays = this.add.image(W / 2, H / 2 - 40, 'glow').setBlendMode('ADD').setScale(4).setAlpha(0.35);
-    c.add(rays);
-    const best = results.reduce((b, r) => Math.max(b, ['common', 'rare', 'epic', 'legendary'].indexOf(r.rarity)), 0);
-    const bannerImg = this.add.image(W / 2, 150, results[0]?.banner === 'gear' && this.textures.exists('ob-chest-open') ? 'ob-chest-open' : 'banner-beacon-call').setAlpha(0.35); if (results[0]?.banner === 'gear') bannerImg.setScale(300 / bannerImg.height).setTint(0x8ff8f2); else bannerImg.setDisplaySize(W, W * 320 / 720); c.add(bannerImg);
-    const rg = this.add.graphics(); c.add(rg);
-    for (let k = 0; k < 5; k++) rg.lineStyle(2, SKIN.gold, 0.8 - k * 0.15).lineBetween(W / 2 - 200 - (k + 1) * 30, 186, W / 2 - 200 - k * 30, 186).lineBetween(W / 2 + 200 + k * 30, 186, W / 2 + 200 + (k + 1) * 30, 186);
-    diamond(rg, W / 2 - 200, 186, 6); diamond(rg, W / 2 + 200, 186, 6);
-    const bname = (GACHA.banners[results[0]?.banner] ?? GACHA.banners.leader).name.toUpperCase();
-    c.add(text(this, W / 2, 150, results.length > 1 ? `${bname}  ·  x10` : bname, 34, '#ffd27f', { fontStyle: 'bold', letterSpacing: 4, stroke: '#2e1e06', strokeThickness: 6 }).setOrigin(0.5));
-    const single = results.length === 1;
-    const CW = single ? 300 : 128, CH = single ? 445 : 190, cols = single ? 1 : 5;
-    const rowsN = Math.ceil(results.length / cols);
-    const gapX = 10, gapY = 18;
-    const totalW = cols * CW + (cols - 1) * gapX, totalH = rowsN * (CH + 64) + (rowsN - 1) * gapY;
-    const x0 = (W - totalW) / 2 + CW / 2, y0 = Math.max(220, H / 2 - totalH / 2 - 20) + CH / 2;
-    const cards = results.map((r, i) => {
-      const col = i % cols, row = Math.floor(i / cols);
-      const cx = x0 + col * (CW + gapX), cy = y0 + row * (CH + 64 + gapY);
-      const R = RARITY[r.rarity];
-      const holder = this.add.container(cx, cy);
-      const glow = this.add.image(0, 0, 'glow-white').setTint(R.color).setBlendMode('ADD').setScale((CW / 128) * (r.rarity === 'legendary' ? 3 : r.rarity === 'epic' ? 2.4 : 1.6)).setAlpha(0);
-      const back = this.add.image(0, 0, 'card-back').setDisplaySize(CW, CH);
-      const front = this.add.container(0, 0).setVisible(false);
-      const fg = this.add.graphics();
-      fg.fillStyle(lerpC(R.color, 0x000000, 0.45), 1).fillRect(-CW / 2 - 3, -CH / 2 - 3, CW + 6, CH + 6);
-      fg.fillGradientStyle(0x1b222c, 0x1b222c, 0x07090d, 0x07090d, 1, 1, 1, 1).fillRect(-CW / 2, -CH / 2, CW, CH);
-      fg.fillGradientStyle(R.color, R.color, R.color, R.color, 0, 0, 0.35, 0.35).fillRect(-CW / 2, CH / 2 - CH * 0.32, CW, CH * 0.32);
-      fg.lineStyle(single ? 5 : 3, R.color, 1).strokeRect(-CW / 2, -CH / 2, CW, CH);
-      fg.lineStyle(1, 0xffffff, 0.25).strokeRect(-CW / 2 + 5, -CH / 2 + 5, CW - 10, CH - 10);
-      const key = r.kind === 'leader' ? (single ? leaderBig(this, r.id) : `leader-${r.id}`) : gearTexture(r.id);
-      const art = this.add.image(0, -CH * 0.1, key);
-      art.setScale(r.kind === 'leader' ? (CW - 12) / art.width : (CW * 0.8) / art.width);
-      const fs = single ? 30 : 15;
-      const name = text(this, 0, CH / 2 - CH * 0.25, (LEADERS[r.id] ?? GEAR[r.id]).name, fs, R.hex, { fontStyle: 'bold', align: 'center', wordWrap: { width: CW - 8 } }).setOrigin(0.5, 0);
-      const rar = text(this, 0, CH / 2 - (single ? 40 : 22), R.name.toUpperCase(), single ? 20 : 12, R.hex, { letterSpacing: 2 }).setOrigin(0.5, 0);
-      front.add([fg, art, name, rar]);
-      const tag = text(this, 0, CH / 2 + 10, `${dupNote(r)}${r.kind === 'gear' && r.result === 'new' ? `  ${GEAR[r.id].slot}` : ''}`, single ? 26 : 16, r.result === 'new' ? PALETTE.textGold : PALETTE.textCyan, { fontStyle: 'bold' }).setOrigin(0.5, 0).setAlpha(0);
-      const pityTag = r.pity ? text(this, 0, CH / 2 + (single ? 44 : 32), 'PITY', single ? 18 : 12, '#c58aff', { letterSpacing: 2 }).setOrigin(0.5, 0).setAlpha(0) : null;
-      holder.add([glow, back, front, tag, ...(pityTag ? [pityTag] : [])]);
-      holder.setScale(0.6).setAlpha(0);
-      c.add(holder);
-      return { r, holder, back, front, glow, tag, pityTag, shown: false };
-    });
-    const flip = (cd) => {
-      if (cd.shown || !cd.holder.active) return;
-      cd.shown = true;
-      this.tweens.add({
-        targets: cd.holder, scaleX: 0, duration: 110, ease: 'Quad.easeIn',
-        onComplete: () => {
-          if (!cd.holder.active) return;
-          cd.back.setVisible(false); cd.front.setVisible(true);
-          this.tweens.add({ targets: cd.holder, scaleX: 1, duration: 140, ease: 'Back.easeOut' });
-          this.tweens.add({ targets: [cd.tag, cd.pityTag].filter(Boolean), alpha: 1, duration: 200 });
-          const big = cd.r.rarity === 'legendary' || cd.r.rarity === 'epic';
-          this.tweens.add({ targets: cd.glow, alpha: big ? 0.9 : 0.45, duration: 260 });
-          audio.play('reveal', { rarity: cd.r.rarity, gap: 30 });
-          if (big) audio.haptic(cd.r.rarity === 'legendary' ? [30, 50, 60] : 25);
-          if (big) {
-            const burst = this.add.particles(cd.holder.x, cd.holder.y, 'spark', { speed: { min: 90, max: cd.r.rarity === 'legendary' ? 380 : 220 }, lifespan: 800, scale: { start: 1.4, end: 0 }, tint: [RARITY[cd.r.rarity].color, 0xffffff], blendMode: 'ADD', emitting: false });
-            c.add(burst);
-            burst.explode(cd.r.rarity === 'legendary' ? 60 : 28);
-            if (cd.r.rarity === 'legendary') { rays.setTint(0xffd27f); this.tweens.add({ targets: rays, alpha: 0.75, duration: 200, yoyo: true }); }
-          }
-        },
-      });
-    };
-    cards.forEach((cd, i) => {
-      this.tweens.add({ targets: cd.holder, alpha: 1, scale: 1, duration: 180, delay: i * 40, ease: 'Back.easeOut' });
-      this.time.delayedCall(450 + i * 190, () => flip(cd));
-    });
-    this.revealCards = cards;
-    const by = Math.min(H - NAV_H - 60, y0 + (rowsN - 1) * (CH + 64 + gapY) + CH / 2 + 150);
-    const summary = text(this, W / 2, by - 76, '', 20, PALETTE.textDim, { align: 'center' }).setOrigin(0.5, 0);
-    c.add(summary);
-    let done = false;
-    const btn = button(this, W / 2, by, 320, 76, 'Reveal All', () => {
-      if (!done) { cards.forEach(flip); done = true; btn.setLabel('Continue'); return; }
-      this.closeReveal();
-    }, { style: 'gold', size: 26 });
-    c.add(btn);
-    this.time.delayedCall(450 + cards.length * 190 + 200, () => { if (this.reveal === c && !done) { done = true; btn.setLabel('Continue'); } });
-    const counts = results.reduce((m, r) => ((m[r.rarity] = (m[r.rarity] ?? 0) + 1), m), {});
-    summary.setText(['legendary', 'epic', 'rare', 'common'].filter((k) => counts[k]).map((k) => `${counts[k]} ${RARITY[k].name}`).join('  ·  '));
-    void best;
-    c.alpha = 0;
-    this.tweens.add({ targets: c, alpha: 1, duration: 150 });
-  }
+  playReveal(results) { return playPull(this, results); }
 
   closeReveal() {
     if (!this.reveal) return;
@@ -1571,14 +1481,24 @@ export default class UIScene extends Phaser.Scene {
   }
   // stage 17: closes ease out instead of popping. The old container is detached at once (inactive,
   // no input, so taps and tests see it gone) and fades/drops for ~130 ms before it is destroyed.
-  ghostOut(c, instant) {
+  ghostOut(c, instant, ms = 130) {
     if (!c || !c.scene) return;
     this.tweens.killTweensOf(c);
     if (instant || REDUCED_MOTION) { c.destroy(); return; }
     c.setActive(false);
     const off = (o) => { o.disableInteractive?.(); o.list?.forEach(off); };
     off(c);
-    this.tweens.add({ targets: c, alpha: 0, y: c.y + 12, duration: 130, ease: 'Quad.easeIn', onComplete: () => c.destroy() });
+    this.tweens.add({ targets: c, alpha: 0, y: c.y + (ms > 200 ? 0 : 12), duration: ms, ease: ms > 200 ? 'Sine.easeInOut' : 'Quad.easeIn', onComplete: () => c.destroy() });
+  }
+  // a screen that is being replaced: inert and fully visible while the next one fades in on top, then gone
+  retireScreen(c, ms) {
+    if (!c || !c.scene) return;
+    this.tweens.killTweensOf(c);
+    if (REDUCED_MOTION) { c.destroy(); return; }
+    c.setActive(false);
+    const off = (o) => { o.disableInteractive?.(); o.list?.forEach(off); };
+    off(c);
+    this.time.delayedCall(ms, () => { if (c.scene) c.destroy(); });
   }
   closeModal(instant) {
     if (this.modal) { const m = this.modal; this.modal = null; this.ghostOut(m, instant); }
