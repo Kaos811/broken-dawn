@@ -247,8 +247,12 @@ function forgeDisplay() {
 function sceneLeader(ui, c, x, y, w, h) {
   const bg = ui.add.graphics(); c.add(bg);
   bg.fillStyle(0x05070a, 1).fillRect(x, y, w, h);
+  // cover-fit: the painted banner fills the whole scene (a taller scene crops the sides a little, never leaves bars)
   const ban = ui.add.image(x + w / 2, y + h / 2, 'banner-beacon-call');
-  ban.setScale(Math.min(w / ban.width, h / ban.height)); c.add(ban);
+  const bsc = Math.max(w / ban.width, h / ban.height);
+  ban.setScale(bsc);
+  const vw = Math.min(ban.width, w / bsc), vh = Math.min(ban.height, h / bsc);
+  ban.setCrop((ban.width - vw) / 2, (ban.height - vh) / 2, vw, vh); c.add(ban);
   const fx = ui.add.graphics(); c.add(fx);
   // holo-terminal wash + scanlines + panel seams (the in-world terminal feel)
   fx.fillGradientStyle(0x1fb5b0, 0x1fb5b0, 0x05070a, 0x05070a, 0.16, 0.16, 0.3, 0.3).fillRect(x, y, w, h);
@@ -337,20 +341,19 @@ function renderRecruit(ui, c, a, api, st, y0) {
   const other = isL ? 'gear' : 'leader';
   const go = (id) => { if (!BANNER_IDS.includes(id) || id === st.gachaBanner) return; audio.play('open'); navTo(ui, api, st, () => { st.gachaBanner = id; }); };
 
-  // --- layout (pull buttons sit right under the featured item; the pool and odds go below them)
+  // --- layout (pull buttons sit right under the featured item; pity lines and odds go below them)
   const fid = GACHA.featured[bid], FD = isL ? LEADERS[fid] : GEAR[fid], FR = RARITY[FD.rarity];
   const hw = 640, hx = isL ? 16 : 64, hy = y0 + 4;
-  const sx = hx + 14, sw = hw - 28, sy = hy + 14, sh = 250;
-  const fy = sy + sh + 24;
-  const yb = fy + 146 + 22;
-  const ly = yb + 160;
-  const ids = (isL ? LEADER_IDS : GEAR_IDS).filter((id) => id !== fid)
-    .sort((x, y) => RARITIES.indexOf((isL ? LEADERS : GEAR)[y].rarity) - RARITIES.indexOf((isL ? LEADERS : GEAR)[x].rarity));
-  const perRow = isL ? 5 : 4, GAPX = 14, GAPY = 30;
-  const TW = (sw - GAPX * (perRow - 1)) / perRow, TH = isL ? 118 : 100;
-  const poolH = Math.ceil(ids.length / perRow) * (TH + GAPY) - GAPY + 24;
-  const oy = ly + 32 + poolH + 10;
-  const hh = oy + 38 + 18 - hy;
+  const sx = hx + 14, sw = hw - 28, sy = hy + 14;
+  // v4: the pool grid is gone from both banners. The card keeps its old footprint (1004 tall, both
+  // banners alike) and the freed room goes to a taller banner scene and a bigger featured spotlight.
+  const sh = 360;
+  const hh = 1004;
+  const FW = 290, FH = 320;                    // featured portrait frame
+  const fy = sy + sh + 10 + 36;
+  const yb = fy + FH + 44;                     // pull buttons
+  const oddsLinkY = yb + 150;
+  const oy = oddsLinkY + 36;                   // odds strip
 
   // --- banner card (the other banner peeks in at the side)
   const px = isL ? hx + hw + 12 : 16, pw = 36;
@@ -374,18 +377,24 @@ function renderRecruit(ui, c, a, api, st, y0) {
   // --- featured spotlight (one config entry per banner: GACHA.featured)
   const ownL = isL ? store.state.leaders[fid] : null, ownG = isL ? 0 : (store.state.gear[fid] ?? 0);
   const owned = isL ? !!ownL : ownG > 0;
-  fitTile(ui, c, isL ? leaderBig(ui, fid) : gearTexture(fid), sx, fy, 124, 146, { rim: FR.color, pad: 8, tag: owned ? (isL ? `★${ownL.stars}` : `x${ownG}`) : null, bg: lerpC(FR.color, 0x10141b, 0.7) });
+  fitTile(ui, c, isL ? leaderBig(ui, fid) : gearTexture(fid), sx, fy, FW, FH, { rim: FR.color, pad: 10, tag: owned ? (isL ? `★${ownL.stars}` : `x${ownG}`) : null, bg: lerpC(FR.color, 0x10141b, 0.7) });
+  // featured text sits to the right of the big portrait, centred vertically against it
+  const tx = sx + FW + 28;
   const tg = ui.add.graphics(); c.add(tg);
-  const ftag = text(ui, sx + 150, fy + 8, 'FEATURED', 15, '#2a1703', { fontStyle: 'bold', letterSpacing: 3 });
-  tg.fillGradientStyle(SKIN.goldHi, SKIN.goldHi, SKIN.goldMid, SKIN.goldMid, 1, 1, 1, 1).fillPoints([{ x: sx + 140, y: fy + 4 }, { x: sx + 150 + ftag.width + 16, y: fy + 4 }, { x: sx + 150 + ftag.width + 8, y: fy + 30 }, { x: sx + 132, y: fy + 30 }], true);
-  c.add(ftag);
-  c.add(text(ui, sx + 140, fy + 38, FD.name, 32, FR.hex, { fontStyle: 'bold' }));
-  c.add(text(ui, sx + 140, fy + 78, isL ? `${FR.name} · ${FD.title}` : `${FR.name} ${FD.slot}`, 18, '#e8c27a'));
-  c.add(text(ui, sx + 140, fy + 102, isL ? fmtBuff(FD.buff, ownL ? store.leaderMultiplier(fid) : 1) : fmtGearBuff(FD), 19, PALETTE.textCyan, { fontStyle: 'bold' }));
+  const obt = text(ui, sx + sw - 14, fy + 16, owned ? (isL ? 'OWNED · ' + ownL.stars + '★' : 'OWNED · x' + ownG) : (isL ? 'NOT RECRUITED' : 'NOT FOUND'), 15, owned ? '#dffcff' : PALETTE.textDim, { fontStyle: 'bold', letterSpacing: 1.5 }).setOrigin(1, 0);
   const ob = ui.add.graphics(); c.add(ob);
-  const obt = text(ui, sx + sw - 14, fy + 12, owned ? (isL ? `OWNED · ${ownL.stars}★` : `OWNED · x${ownG}`) : (isL ? 'NOT RECRUITED' : 'NOT FOUND'), 15, owned ? '#dffcff' : PALETTE.textDim, { fontStyle: 'bold', letterSpacing: 1.5 }).setOrigin(1, 0);
-  ob.fillStyle(owned ? 0x0b3a3f : 0x11151b, 0.95).fillRoundedRect(obt.x - obt.width - 12, fy + 6, obt.width + 24, 30, 15).lineStyle(1.5, owned ? SKIN.teal : 0x3b4452, 1).strokeRoundedRect(obt.x - obt.width - 12, fy + 6, obt.width + 24, 30, 15);
+  ob.fillStyle(owned ? 0x0b3a3f : 0x11151b, 0.95).fillRoundedRect(obt.x - obt.width - 12, fy + 10, obt.width + 24, 30, 15).lineStyle(1.5, owned ? SKIN.teal : 0x3b4452, 1).strokeRoundedRect(obt.x - obt.width - 12, fy + 10, obt.width + 24, 30, 15);
   c.add(obt);
+  const ty0 = fy + 62;
+  const ftag = text(ui, tx + 18, ty0 + 4, 'FEATURED', 16, '#2a1703', { fontStyle: 'bold', letterSpacing: 3 });
+  tg.fillGradientStyle(SKIN.goldHi, SKIN.goldHi, SKIN.goldMid, SKIN.goldMid, 1, 1, 1, 1).fillPoints([{ x: tx + 8, y: ty0 }, { x: tx + 18 + ftag.width + 16, y: ty0 }, { x: tx + 18 + ftag.width + 8, y: ty0 + 28 }, { x: tx, y: ty0 + 28 }], true);
+  c.add(ftag);
+  c.add(text(ui, tx, ty0 + 40, FD.name, 38, FR.hex, { fontStyle: 'bold' }));
+  c.add(text(ui, tx, ty0 + 92, isL ? FR.name + ' · ' + FD.title : FR.name + ' ' + FD.slot, 20, '#e8c27a'));
+  c.add(text(ui, tx, ty0 + 124, isL ? fmtBuff(FD.buff, ownL ? store.leaderMultiplier(fid) : 1) : fmtGearBuff(FD), 22, PALETTE.textCyan, { fontStyle: 'bold' }));
+  // thin gold rule under the featured text, to tie the block together
+  const rl = ui.add.graphics(); c.add(rl);
+  rl.fillGradientStyle(SKIN.goldDk, SKIN.goldDk, SKIN.goldDk, SKIN.goldDk, 0.9, 0, 0.9, 0).fillRect(tx, ty0 + 168, sx + sw - tx - 10, 2);
 
   // --- pull buttons, each with its pity line
   const doPull = (n) => {
@@ -409,21 +418,10 @@ function renderRecruit(ui, c, a, api, st, y0) {
   drawBar(pb, sx + 20, yb + 122, bw - 40, 10, bs.sinceEpic / GACHA.pityEpic, { color: SKIN.teal });
   drawBar(pb, sx + sw - bw + 20, yb + 122, bw - 40, 10, bs.sinceLegendary / GACHA.pityLegendary, { color: SKIN.gold });
 
-  // --- pool strip (featured shown above, not repeated)
-  const odT = text(ui, sx + sw, ly - 2, 'Odds & pity ›', 19, PALETTE.textCyan, { fontStyle: 'bold' }).setOrigin(1, 0); c.add(odT);
-  const oz = tapZone(ui, c, odT.x - odT.width - 14, ly - 18, odT.width + 24, 58, () => openOdds(ui, api, bid), `odds-${bid}`);
+  // --- "Odds & pity" link (the pool grid that used to sit here is gone; unfound items live on the Not yet found screen)
+  const odT = text(ui, sx + sw, oddsLinkY, 'Odds & pity ›', 19, PALETTE.textCyan, { fontStyle: 'bold' }).setOrigin(1, 0); c.add(odT);
+  const oz = tapZone(ui, c, odT.x - odT.width - 14, oddsLinkY - 16, odT.width + 24, 58, () => openOdds(ui, api, bid), 'odds-' + bid);
   oz.oddsFor = bid;
-  ids.forEach((id, k) => {
-    const D = isL ? LEADERS[id] : GEAR[id], R = RARITY[D.rarity];
-    const own = isL ? store.state.leaders[id] : store.state.gear[id];
-    const tx = sx + (k % perRow) * (TW + GAPX), ty = ly + 32 + Math.floor(k / perRow) * (TH + GAPY);
-    const t = fitTile(ui, c, isL ? `leader-${id}` : gearTexture(id), tx, ty, TW, TH, {
-      rim: own ? R.color : lerpC(R.color, 0x1a2230, 0.55), silhouette: !own, pad: isL ? 6 : 8, tag: own ? (isL ? `★${own.stars}` : `x${own}`) : null, tagColor: PALETTE.textGold,
-    });
-    const tag = t.img ?? t.fg ?? t; if (tag) tag.poolTile = { id, own: !!own };
-    const nm = text(ui, tx + TW / 2, ty + TH + 4, own ? D.name : `${D.name} · ?`, 14, own ? R.hex : '#8fb7c0', { fontStyle: 'bold' }).setOrigin(0.5, 0);
-    nm.poolName = id; c.add(nm);
-  });
 
   // --- odds strip
   const og = ui.add.graphics(); c.add(og);

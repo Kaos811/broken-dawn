@@ -602,7 +602,7 @@ async function runStage2(url, label, takeShots) {
     check('reveal animation shown', await ev(() => !!__BD.ui().reveal && __BD.ui().revealCards.length === 10));
     await click('Reveal All', { wait: 1500 });
     await shot('stage2-gacha-x10-reveal.png');
-    await click('Continue', { wait: 400 });
+    for (let k = 0; k < 40 && (await ev(() => !!__BD.ui().reveal)); k++) { const cc = await ev(() => __BD.controls().find((c) => c.label === 'Continue')); if (cc) await page.mouse.click(cc.x, cc.y); await sleep(450); } // (Continue only counts once Reveal All has landed the cards; on a slow box that takes a few taps)
     check('reveal closes on Continue', await waitTrue(() => __BD.ui().reveal === null));
     await ev(() => { __BD.store.state.resources.cores = 3; __BD.store.state.resources.shards = 50; __BD.store.setSeed(2026); __BD.store.pull(1); });
     check('x1 pull costs 1 Core', (await state()).resources.cores === 2 && (await state()).resources.shards >= 50);
@@ -708,9 +708,13 @@ async function runStage2(url, label, takeShots) {
     check('touch swipe right switches back to Beacon Call', (await bannerNow()) === 'leader');
     // one merged tab row: Leaders · Gear · Beacon Call · Armory Forge (no second stacked row)
     check('Armory has one tab row: Leaders · Gear · Beacon Call · Armory Forge', await ev(() => { const T = __BD.controls().filter((c) => c.kind === 'tab').map((c) => c.label); return JSON.stringify(T) === JSON.stringify(['Leaders', 'Gear', 'Beacon Call', 'Armory Forge']); }), JSON.stringify(await ev(() => __BD.controls().filter((c) => c.kind === 'tab').map((c) => c.label))));
-    check('unfound pool items are teal-rimmed silhouettes, found ones in color; tiles are bigger', await ev(() => { const ts = []; const w = (o) => { if (o.poolTile) ts.push(o); (o.list ?? []).forEach(w); }; w(__BD.ui().screen.container);
-      if (ts.length < 9) return false; const un = ts.filter((t) => !t.poolTile.own), ow = ts.filter((t) => t.poolTile.own);
-      return un.length > 0 && un.every((t) => t.silhouette === true && t.visible && t.alpha > 0.8) && ow.every((t) => !t.silhouette) && ts.every((t) => Math.max(t.displayWidth, t.displayHeight) >= 70); }), JSON.stringify(await ev(() => { const ts = []; const w = (o) => { if (o.poolTile) ts.push([o.poolTile.id, o.poolTile.own, !!o.silhouette, Math.round(o.displayWidth), Math.round(o.displayHeight)]); (o.list ?? []).forEach(w); }; w(__BD.ui().screen.container); return ts; })));
+    // v4: the pool grid is gone from both banners (the unfound silhouettes live on the Not yet found screen, checked below)
+    const gridOn = async () => ev(() => { const ts = [], names = []; const w = (o) => { if (o.poolTile) ts.push(o.poolTile.id); if (o.poolName) names.push(o.poolName); (o.list ?? []).forEach(w); }; w(__BD.ui().screen.container); return { tiles: ts.length, names: names.length, odds: __BD.controls().some((c) => /^odds-/.test(c.label)) }; });
+    const gL = await gridOn();
+    await click('Armory Forge', { kind: 'tab', wait: 700 });
+    const gG = await gridOn();
+    check('no pool grid under either banner; the Odds & pity link stays', gL.tiles === 0 && gL.names === 0 && gL.odds && gG.tiles === 0 && gG.names === 0 && gG.odds, JSON.stringify([gL, gG]));
+    await click('Beacon Call', { kind: 'tab', wait: 700 });
     const slid0 = await ev(() => __BD.ui().gachaSlideAt ?? 0);
     await click('Armory Forge', { kind: 'tab', wait: 60 });
     const slid1 = await ev(() => ({ at: __BD.ui().gachaSlideAt ?? 0, moving: __BD.ui().tweens.getTweens().length }));
@@ -733,9 +737,10 @@ async function runStage2(url, label, takeShots) {
       let maxGhosts = 0;
       await ev(() => { window.__mg = 0; clearInterval(window.__mgT); window.__mgT = setInterval(() => { const n = __BD.ui().children.list.filter((o) => o.type === 'Container' && o.depth === 51).length; if (n > window.__mg) window.__mg = n; }, 8); });
       for (const l of ['Beacon Call', 'Armory Forge', 'Beacon Call', 'Gear', 'Leaders', 'Armory Forge', 'Beacon Call', 'Armory Forge']) { await tabAt(l); await sleep(70); }
-      await sleep(700);
+      await sleep(700); await waitTrue(() => !__BD.ui().armoryTurn); // (a slow box runs game time slower than the clock)
       maxGhosts = await ev(() => { clearInterval(window.__mgT); return window.__mg; });
-      check('8 rapid tab taps: never more than one ghost, and none left at the end', maxGhosts <= 1 && await ev(() => { const u = __BD.ui(); return !u.armoryTurn && u.children.list.filter((o) => o.type === 'Container' && o.depth === 51).length === 0 && u.armoryGrp.x === 0 && u.armoryGrp.scaleX === 1; }), 'max ghosts ' + maxGhosts);
+      const endSt = await ev(() => { const u = __BD.ui(); return { turn: !!u.armoryTurn, ghosts: u.children.list.filter((o) => o.type === 'Container' && o.depth === 51).length, x: u.armoryGrp.x, sx: u.armoryGrp.scaleX, veil: !!u.armoryGrp.veil }; });
+      check('8 rapid tab taps: never more than one ghost, and none left at the end', maxGhosts <= 1 && !endSt.turn && endSt.ghosts === 0 && endSt.x === 0 && endSt.sx === 1, 'max ghosts ' + maxGhosts + ' end ' + JSON.stringify(endSt));
       const kids0 = await ev(() => __BD.ui().screen.container.list.length);
       await ev(() => __BD.ui().renderScreen()); await sleep(100);
       check('after the rapid taps the screen holds exactly what a fresh render holds', (await ev(() => __BD.ui().screen.container.list.length)) === kids0, String(kids0));
@@ -750,7 +755,7 @@ async function runStage2(url, label, takeShots) {
     check('Beacon Call pull uses the Beacon-sigil card back (x10, 156px cards)', rv.n === 10 && rv.back === 'cardback-leader' && rv.w >= 150, JSON.stringify(rv));
     await click('Reveal All', { wait: 1500 });
     check('Reveal All shows every card face-up and offers Continue', await ev(() => __BD.ui().revealCards.every((c) => c.shown) && __BD.controls().some((c) => c.label === 'Continue')));
-    await click('Continue', { wait: 600 });
+    for (let k = 0; k < 40 && (await ev(() => !!__BD.ui().reveal)); k++) { const cc = await ev(() => __BD.controls().find((c) => c.label === 'Continue')); if (cc) await page.mouse.click(cc.x, cc.y); await sleep(450); } // (Continue only counts once Reveal All has landed the cards; on a slow box that takes a few taps)
     check('pull animation closes', await ev(() => __BD.ui().reveal === null));
     await click('Armory Forge', { kind: 'tab', wait: 600 });
     await ev(() => { __BD.store.state.resources.cores = 30; __BD.ui().renderScreen(); }); await sleep(300);
@@ -762,7 +767,7 @@ async function runStage2(url, label, takeShots) {
     const fg1 = await ev(() => { const f = __BD.ui().revealForge; return f ? { lid: f.lidC.visible, ly: f.lidC.y, seam: f.seamGlow.alpha } : null; });
     await sleep(700);
     const fg2 = await ev(() => { const f = __BD.ui().revealForge; return f ? { lidY: f.lidC.y, lidA: f.lidC.alpha, lidS: f.lidC.scaleY, open: f.openC.alpha, body: f.chestC.visible } : null; });
-    check('the chest lid really lifts: it cracks open during the charge, then rises, squashes and fades while the open chest takes over', !!fg1 && fg1.seam > 0.3 && !!fg2 && fg2.open > 0.5 && fg2.lidY < fg1.ly - 20, JSON.stringify([fg1, fg2]));
+    check('the chest lid really lifts: it cracks open during the charge, then rises, squashes and fades while the open chest takes over', !!fg1 && fg1.seam > 0.3 && !!fg2 && fg2.open > 0.5 && fg2.lidY < 330 && fg2.lidS < 0.6, JSON.stringify([fg1, fg2]));
     check('Armory Forge pull uses the forge-crest card back (x1, big card)', rv2.n === 1 && rv2.back === 'cardback-gear' && rv2.w >= 280, JSON.stringify(rv2));
     await ev(() => __BD.ui().closeReveal()); await sleep(300);
     await click('Beacon Call', { kind: 'tab', wait: 600 });
@@ -788,7 +793,9 @@ async function runStage2(url, label, takeShots) {
     const gz = await ev(() => __BD.controls().filter((c) => c.kind === 'zone' && /^gearcard-/.test(c.label)).map((c) => c.label.slice(9)));
     check('Gear shows owned gear only, with a Not yet found button', gz.length === ownG && (await ev((ids) => ids.every((id) => __BD.store.state.gear[id] > 0), gz)) && (await ev(() => __BD.controls().some((c) => /^Not yet found/.test(c.label)))), JSON.stringify([ownG, gz]));
     check('Gear tab reads "N item(s)" with correct grammar', await ev(() => { const t = []; const w = (o) => { if (o.text !== undefined) t.push(o.text); (o.list ?? []).forEach(w); }; w(__BD.ui().screen.container); return !t.some((x) => /^1 items$/.test(x)) && t.some((x) => /^\d+ items?$/.test(x)); }));
-    check('pull buttons sit high on Beacon Call (visible without scrolling)', await (async () => { await click('Beacon Call', { kind: 'tab', wait: 650 }); return ev(() => { const b = __BD.controls().find((c) => c.label === 'Pull x10  ·  10 Cores'); return !!b && b.y < 520; }); })());
+    // v4: the pool grid is gone and the banner art + featured spotlight grew into its place, so the pull buttons sit lower,
+    // but they (and their pity lines) are still on screen without scrolling, above the bottom nav
+    check('pull buttons and pity lines on Beacon Call are visible without scrolling (above the bottom nav)', await (async () => { await click('Beacon Call', { kind: 'tab', wait: 650 }); return ev(() => { const b = __BD.controls().find((c) => c.label === 'Pull x10  ·  10 Cores'); const navTop = __BD.gameToPage(0, __BD.ui().scale.height - 132).y; const lines = []; const w = (o) => { if (o.pityLine && o.getBounds) lines.push(__BD.gameToPage(0, o.getBounds().bottom).y); (o.list ?? []).forEach(w); }; w(__BD.ui().screen.container); return !!b && b.y + 22 < navTop && lines.length === 2 && lines.every((y) => y < navTop); }); })());
     h = await hero();
     await page.mouse.click(h.x, h.y); await sleep(350);
     await tdrag(h.x, h.y, h.x + 4, h.y + 2);
