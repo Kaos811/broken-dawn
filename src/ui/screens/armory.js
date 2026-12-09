@@ -1,4 +1,4 @@
-import { PALETTE, GACHA, RARITY, RARITIES, LEADERS, LEADER_IDS, GEAR, GEAR_IDS, TROOP_CLASSES, SQUADS, TROOPS, CORES, UPGRADES } from '../../config.js';
+import { PALETTE, REDUCED_MOTION, GACHA, RARITY, RARITIES, LEADERS, LEADER_IDS, GEAR, GEAR_IDS, TROOP_CLASSES, SQUADS, TROOPS, CORES, UPGRADES } from '../../config.js';
 import { store } from '../../state/store.js';
 import { text, button, fmt, TITLE_FONT } from '../widgets.js';
 import { audio } from '../../audio/audio.js';
@@ -11,11 +11,19 @@ export function renderArmory(ui, c, a, api, st) {
   api.dyn(() => sub.setText(`Cores ${fmt(store.state.resources.cores)}  ·  Shards ${fmt(store.state.resources.shards)}`));
   const nLeaders = Object.keys(store.state.leaders).length;
   const nGear = Object.values(store.state.gear).reduce((n, v) => n + v, 0);
+  // one row: the two collections, then the two gachas (Recruitment = Beacon Call / Armory Forge)
+  const bannerNow = BANNER_IDS.includes(st.gachaBanner) ? st.gachaBanner : 'leader';
+  const activeTab = st.armoryTab === 'recruit' ? `bn-${bannerNow}` : st.armoryTab;
   tabRow(ui, c, 16, a.y + 78, 688, 70, [
-    { id: 'leaders', label: 'Leaders', sub: `${nLeaders}/${LEADER_IDS.length}` },
+    { id: 'leaders', label: 'Leaders', sub: `${nLeaders}/${LEADER_IDS.length} owned` },
     { id: 'gear', label: 'Gear', sub: `${nGear} items` },
-    { id: 'recruit', label: 'Recruitment', sub: 'Beacon Call · Armory Forge' },
-  ], st.armoryTab, (id) => { st.armoryTab = id; api.rerender(); });
+    { id: 'bn-leader', label: 'Beacon Call', sub: 'Recruit leaders' },
+    { id: 'bn-gear', label: 'Armory Forge', sub: 'Forge gear' },
+  ], activeTab, (id) => {
+    if (id.startsWith('bn-')) { const b = id.slice(3); if (st.armoryTab === 'recruit' && b !== st.gachaBanner) st.gachaSlide = b === 'gear' ? 1 : -1; st.armoryTab = 'recruit'; st.gachaBanner = b; audio.play('open'); }
+    else st.armoryTab = id;
+    api.rerender();
+  });
   const y0 = a.y + 162;
   ({ leaders: renderLeaders, gear: renderGear, recruit: renderRecruit })[st.armoryTab](ui, c, a, api, st, y0);
 }
@@ -27,14 +35,36 @@ export const BANNER_IDS = ['leader', 'gear'];
 const SWIPE_MIN = 80; // game px of horizontal travel before a drag counts as a swipe
 
 // Painted art fitted whole inside a tile frame (no cropping), with padding.
-function fitTile(ui, c, key, x, y, w, h, { rim, dim = false, tag = null, tagColor, pad = 8, bg = null } = {}) {
-  const t = tile(ui, c, null, x, y, w, h, { rim, dim, tag, tagColor, bg });
+// silhouette: an unfound item as a tinted shape with a teal rim light (readable, not near-black).
+function fitTile(ui, c, key, x, y, w, h, { rim, dim = false, silhouette = false, tag = null, tagColor, pad = 8, bg = null } = {}) {
+  const t = tile(ui, c, null, x, y, w, h, { rim, dim, tag, tagColor, bg: silhouette ? 0x0f1c24 : bg });
   if (!key || !ui.textures.exists(key)) return t;
-  const img = ui.add.image(x + w / 2, y + h / 2, key);
-  img.setScale(Math.min((w - pad * 2) / img.width, (h - pad * 2) / img.height));
-  if (dim) img.setTint(0x323a46).setAlpha(0.8);
+  const sc = (im) => im.setScale(Math.min((w - pad * 2) / im.width, (h - pad * 2) / im.height));
+  // painted portraits are full rectangles (a fill would just be a box), so they get a cold teal
+  // wash that keeps the figure readable; cut-out art (transparent corners) gets a true silhouette.
+  const cut = silhouette && (ui.textures.getPixelAlpha(2, 2, key) ?? 255) < 40;
+  if (cut) {
+    for (const [dx, dy, a] of [[-2, 0, 0.6], [2, 0, 0.6], [0, -2, 0.75], [0, 2, 0.4]]) {
+      c.addAt(sc(ui.add.image(x + w / 2 + dx, y + h / 2 + dy, key)).setTintFill(0x5fe8e6).setAlpha(a), c.getIndex(t.fg));
+    }
+  }
+  const img = sc(ui.add.image(x + w / 2, y + h / 2, key));
+  if (cut) img.setTintFill(0x2a4652);
+  else if (silhouette) img.setTint(0x3e8a96, 0x3e8a96, 0x1d4650, 0x1d4650).setAlpha(0.95);
+  else if (dim) img.setTint(0x323a46).setAlpha(0.8);
   c.addAt(img, c.getIndex(t.fg));
   t.img = img;
+  if (silhouette) {
+    img.silhouette = true;
+    // rim light along the frame + a small unknown mark in the corner (the figure stays visible)
+    const rl = ui.add.graphics(); c.add(rl);
+    rl.lineStyle(2, 0x5fe8e6, 0.85).strokeRect(x + 2, y + 2, w - 4, h - 4);
+    rl.lineStyle(6, 0x5fe8e6, 0.12).strokeRect(x + 5, y + 5, w - 10, h - 10);
+    const glow = ui.add.image(x + w / 2, y + h * 0.15, 'glow-white').setTint(0x5fe8e6).setBlendMode('ADD').setAlpha(0.22);
+    glow.setScale(w / Math.max(glow.width, 1) * 1.1, h * 0.5 / Math.max(glow.height, 1)); c.add(glow);
+    const q = text(ui, x + w - 8, y + h - 6, '?', 22, '#9ffaf4', { fontStyle: 'bold', stroke: '#05070a', strokeThickness: 4 }).setOrigin(1, 1);
+    c.add(q);
+  }
   return t;
 }
 
@@ -137,15 +167,12 @@ function renderRecruit(ui, c, a, api, st, y0) {
   st.gachaBanner = bid;
   const isL = bid === 'leader', B = GACHA.banners[bid];
   const other = isL ? 'gear' : 'leader';
-  const go = (id) => { if (!BANNER_IDS.includes(id) || id === st.gachaBanner) return; st.gachaBanner = id; audio.play('open'); api.rerender(); };
+  const go = (id) => { if (!BANNER_IDS.includes(id) || id === st.gachaBanner) return; st.gachaSlide = id === 'gear' ? 1 : -1; st.gachaBanner = id; audio.play('open'); api.rerender(); };
+  const slide = st.gachaSlide ?? 0; st.gachaSlide = 0;
   const nL = Object.keys(store.state.leaders).length, nG = GEAR_IDS.filter((id) => store.state.gear[id]).length;
-  tabRow(ui, c, 16, y0, 688, 66, [
-    { id: 'leader', label: 'Beacon Call', sub: `Leaders · ${nL}/${LEADER_IDS.length} recruited` },
-    { id: 'gear', label: 'Armory Forge', sub: `Gear · ${nG}/${GEAR_IDS.length} found` },
-  ], bid, go);
 
   // --- banner card (the other banner peeks in at the side)
-  const hw = 640, hx = isL ? 16 : 64, hy = y0 + 84, hh = 840;
+  const hw = 640, hx = isL ? 16 : 64, hy = y0 + 4, hh = 1060;
   const px = isL ? hx + hw + 12 : 16, pw = 36;
   const pg = ui.add.graphics(); c.add(pg);
   drawFrame(pg, px, hy + 24, pw + 14, hh - 48, { cut: 8, studs: false, top: 0x10151c, bot: 0x07090d });
@@ -155,6 +182,7 @@ function renderRecruit(ui, c, a, api, st, y0) {
   c.add(text(ui, px + 25, hy + hh / 2, GACHA.banners[other].name.toUpperCase(), 22, '#ffd27f', { fontFamily: TITLE_FONT, fontStyle: 'bold', letterSpacing: 4, stroke: '#05070a', strokeThickness: 4 }).setOrigin(0.5).setAngle(isL ? -90 : 90).setAlpha(0.85));
   tapZone(ui, c, px, hy + 24, pw + 14, hh - 48, () => go(other), `banner-peek-${other}`);
 
+  const slideFrom = c.list.length;
   const fr = ui.add.graphics(); c.add(fr);
   drawFrame(fr, hx, hy, hw, hh, { cut: 14, studs: true });
   const sx = hx + 14, sw = hw - 28, sy = hy + 14, sh = 272;
@@ -192,17 +220,23 @@ function renderRecruit(ui, c, a, api, st, y0) {
   const odT = text(ui, sx + sw, ly - 2, 'Odds & pity ›', 19, PALETTE.textCyan, { fontStyle: 'bold' }).setOrigin(1, 0); c.add(odT);
   const oz = tapZone(ui, c, odT.x - odT.width - 14, ly - 18, odT.width + 24, 58, () => openOdds(ui, api, bid), `odds-${bid}`);
   oz.oddsFor = bid;
-  const TW = isL ? 54 : 66, TH = isL ? 66 : 66, gap = (sw - ids.length * TW) / (ids.length - 1);
+  const perRow = isL ? 5 : 4, GAPX = 14, GAPY = 30;
+  const TW = (sw - GAPX * (perRow - 1)) / perRow, TH = isL ? 118 : 100;
   ids.forEach((id, k) => {
     const D = isL ? LEADERS[id] : GEAR[id], R = RARITY[D.rarity];
     const own = isL ? store.state.leaders[id] : store.state.gear[id];
-    fitTile(ui, c, isL ? `leader-${id}` : gearTexture(id), sx + k * (TW + gap), ly + 32, TW, TH, {
-      rim: own ? R.color : 0x3b4452, dim: !own, pad: isL ? 4 : 5, tag: own ? (isL ? `★${own.stars}` : `x${own}`) : null, tagColor: PALETTE.textGold,
+    const tx = sx + (k % perRow) * (TW + GAPX), ty = ly + 32 + Math.floor(k / perRow) * (TH + GAPY);
+    const t = fitTile(ui, c, isL ? `leader-${id}` : gearTexture(id), tx, ty, TW, TH, {
+      rim: own ? R.color : lerpC(R.color, 0x1a2230, 0.55), silhouette: !own, pad: isL ? 6 : 8, tag: own ? (isL ? `★${own.stars}` : `x${own}`) : null, tagColor: PALETTE.textGold,
     });
+    const tag = t.img ?? t.fg ?? t; if (tag) tag.poolTile = { id, own: !!own };
+    const nm = text(ui, tx + TW / 2, ty + TH + 4, own ? D.name : `${D.name} · ?`, 14, own ? R.hex : '#8fb7c0', { fontStyle: 'bold' }).setOrigin(0.5, 0);
+    nm.poolName = id; c.add(nm);
   });
+  const poolH = Math.ceil(ids.length / perRow) * (TH + GAPY) - GAPY + 24;
 
   // --- odds strip
-  const oy = ly + 116;
+  const oy = ly + 32 + poolH + 10;
   const og = ui.add.graphics(); c.add(og);
   og.fillStyle(0x05070a, 0.82).fillRoundedRect(sx, oy, sw, 38, 19).lineStyle(1.5, SKIN.goldDk, 1).strokeRoundedRect(sx, oy, sw, 38, 19);
   const ow = (sw - 20) / RARITIES.length;
@@ -235,6 +269,17 @@ function renderRecruit(ui, c, a, api, st, y0) {
   drawBar(pb, sx + 20, yb + 120, bw - 40, 10, bs.sinceEpic / GACHA.pityEpic, { color: SKIN.teal });
   drawBar(pb, sx + sw - bw + 20, yb + 120, bw - 40, 10, bs.sinceLegendary / GACHA.pityLegendary, { color: SKIN.gold });
   c.add(text(ui, sx + sw / 2, yb + 146, isL ? `Duplicates add a ★ star (up to ${GACHA.maxStars}★), then convert to Shards` : 'Duplicate gear stacks as an extra copy to equip on more squads', 16, PALETTE.textDim).setOrigin(0.5, 0));
+
+  // --- slide the new banner in from the side it came from (swipe, tab or peek tap)
+  if (slide && !REDUCED_MOTION) {
+    const moved = c.list.slice(slideFrom);
+    const off = slide * 260;
+    for (const o of moved) { o.x += off; if (o.alpha !== undefined) o.slideA = o.alpha; }
+    for (const o of moved) o.setAlpha?.(0);
+    ui.tweens.add({ targets: moved, x: `-=${off}`, duration: 280, ease: 'Cubic.easeOut' });
+    moved.forEach((o) => { if (o.slideA !== undefined) ui.tweens.add({ targets: o, alpha: o.slideA, duration: 220, ease: 'Quad.easeOut' }); });
+    ui.gachaSlideAt = Date.now();
+  }
 
   // --- page dots + swipe hint
   const dy = hy + hh + 18;

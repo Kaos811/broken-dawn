@@ -588,7 +588,7 @@ async function runStage2(url, label, takeShots) {
     // --- 5. Gacha
     await tab(2);
     check('Armory tab opens', await ev(() => __BD.ui().screen?.id === 'armory'));
-    await click('Recruitment', { kind: 'tab' });
+    await click('Beacon Call', { kind: 'tab' });
     await ev(() => { __BD.store.state.resources.shards = 500; __BD.store.state.resources.cores = 15; __BD.store.setSeed(2026); }); await refresh();
     check('Recruitment shows the How to earn Cores panel', await ev(() => { const t = []; const w = (o) => { if (o.text !== undefined) t.push(o.text); (o.list ?? []).forEach(w); }; w(__BD.ui().screen.container); return t.includes('HOW TO EARN BEACON CORES') && t.some((x) => /Daily login/.test(x)); }));
     await click('Pull x10  ·  10 Cores', { wait: 500 });
@@ -702,6 +702,21 @@ async function runStage2(url, label, takeShots) {
     h = await hero();
     await tdrag(h.x - 100, h.y, h.x + 100, h.y);
     check('touch swipe right switches back to Beacon Call', (await bannerNow()) === 'leader');
+    // one merged tab row: Leaders · Gear · Beacon Call · Armory Forge (no second stacked row)
+    check('Armory has one tab row: Leaders · Gear · Beacon Call · Armory Forge', await ev(() => { const T = __BD.controls().filter((c) => c.kind === 'tab').map((c) => c.label); return JSON.stringify(T) === JSON.stringify(['Leaders', 'Gear', 'Beacon Call', 'Armory Forge']); }), JSON.stringify(await ev(() => __BD.controls().filter((c) => c.kind === 'tab').map((c) => c.label))));
+    check('unfound pool items are teal-rimmed silhouettes, found ones in color; tiles are bigger', await ev(() => { const ts = []; const w = (o) => { if (o.poolTile) ts.push(o); (o.list ?? []).forEach(w); }; w(__BD.ui().screen.container);
+      if (ts.length < 9) return false; const un = ts.filter((t) => !t.poolTile.own), ow = ts.filter((t) => t.poolTile.own);
+      return un.length > 0 && un.every((t) => t.silhouette === true && t.visible && t.alpha > 0.8) && ow.every((t) => !t.silhouette) && ts.every((t) => Math.max(t.displayWidth, t.displayHeight) >= 70); }), JSON.stringify(await ev(() => { const ts = []; const w = (o) => { if (o.poolTile) ts.push([o.poolTile.id, o.poolTile.own, !!o.silhouette, Math.round(o.displayWidth), Math.round(o.displayHeight)]); (o.list ?? []).forEach(w); }; w(__BD.ui().screen.container); return ts; })));
+    const slid0 = await ev(() => __BD.ui().gachaSlideAt ?? 0);
+    await click('Armory Forge', { kind: 'tab', wait: 60 });
+    const slid1 = await ev(() => ({ at: __BD.ui().gachaSlideAt ?? 0, moving: __BD.ui().tweens.getTweens().length }));
+    await sleep(400);
+    check('tab switch slides the new banner in', slid1.at > slid0 && (await bannerNow()) === 'gear', JSON.stringify(slid1));
+    await click('banner-peek-leader', { wait: 400 });
+    const slid2 = await ev(() => __BD.ui().gachaSlideAt ?? 0);
+    check('peek tap slides back to Beacon Call', slid2 > slid1.at && (await bannerNow()) === 'leader');
+    await refresh(); await sleep(100);
+    check('a plain re-render does not slide', (await ev(() => __BD.ui().gachaSlideAt ?? 0)) === slid2);
     h = await hero();
     await page.mouse.click(h.x, h.y); await sleep(350);
     await tdrag(h.x, h.y, h.x + 4, h.y + 2);

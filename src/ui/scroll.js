@@ -71,6 +71,23 @@ export function scrollify(scene, parent, keep, view, key, { pad = 20, slack = 0 
     },
   };
   body.isScrollBody = true; body.scrollView = rect;
+  // the mask only hides content: controls scrolled outside the view must not take taps meant for
+  // the nav bar or header, so each control's hit test also requires the point to be inside the view
+  const clip = (o) => {
+    if (o.input && !o.input.scrollClipped) {
+      const orig = o.input.hitAreaCallback;
+      o.input.scrollClipped = true;
+      o.input.hitAreaCallback = (ha, x, y, go) => {
+        if (!orig(ha, x, y, go)) return false;
+        const m = go.getWorldTransformMatrix?.();
+        if (!m) return true;
+        const lx = x - (go.displayOriginX ?? 0), ly = y - (go.displayOriginY ?? 0);
+        return rect.contains(m.a * lx + m.c * ly + m.e, m.b * lx + m.d * ly + m.f);
+      };
+    }
+    (o.list ?? []).forEach(clip);
+  };
+  clip(body);
   parent.once('destroy', () => { mg.destroy(); if (scene.scroller === s) scene.scroller = null; });
   scene.scroller = s;
   s.set(scene.scrollPos[key] ?? 0);
