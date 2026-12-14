@@ -678,7 +678,7 @@ async function runStage2(url, label, takeShots) {
     const lines0 = await uiInfo();
     const lp = await ev(() => __BD.store.pityLeft('leader'));
     check('Beacon Call shows a pity line under each pull button (real thresholds)', lines0.length === 2 && lines0.some(([k, v]) => k === 'leader:epic' && v === `Epic+ guaranteed in ${lp.epic} pull${lp.epic === 1 ? '' : 's'}`) && lines0.some(([k, v]) => k === 'leader:legendary' && /^Legendary guaranteed in \d+ pulls?$/.test(v)), JSON.stringify(lines0));
-    check('both pull buttons show their Beacon Core cost; odds link + peek present', await ev(() => { const L = __BD.controls().map((c) => c.label); return L.includes('Pull x1  ·  1 Core') && L.includes('Pull x10  ·  10 Cores') && L.includes('odds-leader') && L.includes('banner-peek-gear') && L.includes('Beacon Call') && L.includes('Armory Forge'); }));
+    check('both pull buttons show their Beacon Core cost; odds link present, no side peek strips', await ev(() => { const L = __BD.controls().map((c) => c.label); return L.includes('Pull x1  ·  1 Core') && L.includes('Pull x10  ·  10 Cores') && L.includes('odds-leader') && !L.includes('banner-peek-gear') && !L.includes('banner-peek-leader') && L.includes('Beacon Call') && L.includes('Armory Forge'); }));
     await click('Armory Forge', { kind: 'tab', wait: 560 });
     check('tab switches to Armory Forge', (await bannerNow()) === 'gear' && (await ev(() => __BD.controls().some((c) => c.label === 'odds-gear'))));
     await click('odds-gear', { kind: 'zone', wait: 500 });
@@ -720,15 +720,15 @@ async function runStage2(url, label, takeShots) {
     const slid1 = await ev(() => ({ at: __BD.ui().gachaSlideAt ?? 0, moving: __BD.ui().tweens.getTweens().length }));
     await sleep(560);
     check('tab switch slides the new banner in', slid1.at > slid0 && (await bannerNow()) === 'gear', JSON.stringify(slid1));
-    await click('banner-peek-leader', { wait: 560 });
+    await click('Beacon Call', { kind: 'tab', wait: 560 });
     const slid2 = await ev(() => __BD.ui().gachaSlideAt ?? 0);
-    check('peek tap slides back to Beacon Call', slid2 > slid1.at && (await bannerNow()) === 'leader');
+    check('tab tap turns back to Beacon Call', slid2 > slid1.at && (await bannerNow()) === 'leader');
     await refresh(); await sleep(100);
     check('a plain re-render does not slide', (await ev(() => __BD.ui().gachaSlideAt ?? 0)) === slid2);
     // cube turn: the old face turns away as the new one turns in; both are squashed mid-turn and the old one is gone at the end
-    await ev(() => { __BD.ui().transitionStyle = 2; window.__tr = null; const u = __BD.ui(); u.armoryOnPose = (t, nw) => { if (t.p > 0.1 && t.p < 0.9 && !window.__tr) window.__tr = { oldS: t.out.scaleX, newS: nw.scaleX, oldX: t.out.x, newX: nw.x, ghosts: u.children.list.filter((o) => o.type === 'Container' && o.depth === 51).length, oldActive: t.gh.active }; }; });
+    await ev(() => { window.__tr = null; const u = __BD.ui(); u.armoryOnPose = (t, nw) => { if (t.p > 0.1 && t.p < 0.9 && !window.__tr) window.__tr = { oldS: t.out.scaleX, newS: nw.scaleX, oldX: t.out.x, newX: nw.x, ghosts: u.children.list.filter((o) => o.type === 'Container' && o.depth === 51).length, oldActive: t.gh.active }; }; });
     await click('Armory Forge', { kind: 'tab', wait: 700 }); await waitTrue(() => !__BD.ui().armoryTurn);
-    const gh = await ev(() => { __BD.ui().armoryOnPose = null; __BD.ui().transitionStyle = undefined; return window.__tr; });
+    const gh = await ev(() => { __BD.ui().armoryOnPose = null; return window.__tr; });
     check('both views turn together: old face squashes away while the new one squashes in (one ghost, inert)', !!gh && gh.ghosts === 1 && !gh.oldActive && gh.oldS < 1 && gh.newS < 1 && gh.oldS > 0.05 && gh.newS > 0.05 && gh.newX > gh.oldX, JSON.stringify(gh));
     check('turn is cleaned up afterwards: no ghost, no veil, new face at rest', await ev(() => { const u = __BD.ui(); return !u.armoryTurn && u.children.list.filter((o) => o.type === 'Container' && o.depth === 51).length === 0 && u.armoryGrp.x === 0 && u.armoryGrp.scaleX === 1 && !u.armoryGrp.veil; }));
     // rapid taps and swipes: never more than one ghost, never anything left behind
@@ -747,17 +747,16 @@ async function runStage2(url, label, takeShots) {
       await click('Armory Forge', { kind: 'tab', wait: 700 });
     }
     check('slide ghost is cleaned up afterwards', await ev(() => __BD.ui().children.list.filter((o) => o.type === 'Container' && o.depth === 51).length === 0));
-    await click('banner-peek-leader', { wait: 560 });
-    // three switch styles (?transition=1 push, 2 cube, 3 fade-through): each one must look different mid-turn, and none may leave anything behind
-    for (const sty of [1, 2, 3]) {
-      await ev((s) => { __BD.ui().transitionStyle = s; }, sty);
+    await click('Beacon Call', { kind: 'tab', wait: 560 });
+    // the cube is the only switch style: rapid taps and swipes must leave nothing behind
+    for (const sty of [2]) {
       const bn = () => ev(() => __BD.ui().screenState.gachaBanner);
       await click('Beacon Call', { kind: 'tab', wait: 900 }); await waitTrue(() => !__BD.ui().armoryTurn);
-      await ev(() => { window.__sg = null; const u = __BD.ui(); u.armoryOnPose = (t, nw) => { if (t.p > (t.style === 2 ? 0.1 : 0.005) && t.p < (t.style === 2 ? 0.9 : 0.995) && !window.__sg) window.__sg = { p: t.p, style: t.style, oldX: t.out.x, newX: nw.x, oldSx: t.out.scaleX, newSx: nw.scaleX, oldA: t.out.alpha, newA: nw.alpha, ghosts: u.children.list.filter((o) => o.type === 'Container' && o.depth === 51).length }; }; });
+      await ev(() => { window.__sg = null; const u = __BD.ui(); u.armoryOnPose = (t, nw) => { if (t.p > 0.1 && t.p < 0.9 && !window.__sg) window.__sg = { p: t.p, style: t.style, oldX: t.out.x, newX: nw.x, oldSx: t.out.scaleX, newSx: nw.scaleX, oldA: t.out.alpha, newA: nw.alpha, ghosts: u.children.list.filter((o) => o.type === 'Container' && o.depth === 51).length }; }; });
       await click('Armory Forge', { kind: 'tab', wait: 900 }); await waitTrue(() => !__BD.ui().armoryTurn);
       const sg = await ev(() => { __BD.ui().armoryOnPose = null; return window.__sg; });
-      const sig = !!sg && sg.style === sty && sg.ghosts === 1 && (sty === 1 ? sg.oldX < 0 && sg.newX > 0 && sg.oldSx === 1 && sg.newSx === 1 && sg.oldA === 1 : sty === 2 ? sg.oldSx < 1 && sg.newSx < 1 && sg.oldSx > 0.05 && sg.newX > sg.oldX : sg.oldA < 1 && sg.newA < 1 && sg.oldSx < 1 && sg.newSx > 0.95 && sg.oldX > 0);
-      check('transition ' + sty + (sty === 1 ? ' (push)' : sty === 2 ? ' (cube)' : ' (fade-through)') + ': the two screens move the way that style says mid-turn (one ghost, inert)', sig, JSON.stringify(sg));
+      const sig = !!sg && sg.ghosts === 1 && sg.oldSx < 1 && sg.newSx < 1 && sg.oldSx > 0.05 && sg.newX > sg.oldX;
+      check('cube: the two screens turn together mid-turn (one ghost, inert)', sig, JSON.stringify(sg));
       // rapid taps and a swipe: nothing may linger, and swipe + tabs still work
       const tabAt2 = async (label) => { const c = await ev((l) => __BD.controls().find((x) => x.kind === 'tab' && x.label === l), label); await page.mouse.click(c.x, c.y); };
       await ev(() => { window.__mg = 0; clearInterval(window.__mgT); window.__mgT = setInterval(() => { const n = __BD.ui().children.list.filter((o) => o.type === 'Container' && o.depth === 51).length; if (n > window.__mg) window.__mg = n; }, 8); });
@@ -768,16 +767,15 @@ async function runStage2(url, label, takeShots) {
       const kids2 = await ev(() => __BD.ui().screen.container.list.length);
       await ev(() => __BD.ui().renderScreen()); await sleep(100);
       const kids3 = await ev(() => __BD.ui().screen.container.list.length);
-      check('transition ' + sty + ': 8 rapid tab taps leave nothing behind (max 1 ghost, none at the end, face at rest, same children as a fresh render)', mg2 <= 1 && !end2.turn && end2.ghosts === 0 && end2.x === 0 && end2.y === 0 && end2.sx === 1 && end2.sy === 1 && end2.a === 1 && !end2.veil && kids2 === kids3, JSON.stringify([mg2, end2, kids2, kids3]));
+      check('cube: 8 rapid tab taps leave nothing behind (max 1 ghost, none at the end, face at rest, same children as a fresh render)', mg2 <= 1 && !end2.turn && end2.ghosts === 0 && end2.x === 0 && end2.y === 0 && end2.sx === 1 && end2.sy === 1 && end2.a === 1 && !end2.veil && kids2 === kids3, JSON.stringify([mg2, end2, kids2, kids3]));
       await click('Beacon Call', { kind: 'tab', wait: 900 }); await waitTrue(() => !__BD.ui().armoryTurn);
       let hh = await hero(); await mdrag(hh.x + 100, hh.y, hh.x - 100, hh.y + 4); await waitTrue(() => !__BD.ui().armoryTurn);
       const swA = await bn();
       hh = await hero(); await mdrag(hh.x - 100, hh.y, hh.x + 100, hh.y - 4); await waitTrue(() => !__BD.ui().armoryTurn);
       const swB = await bn();
       const endS = await ev(() => { const u = __BD.ui(); return { ghosts: u.children.list.filter((o) => o.type === 'Container' && o.depth === 51).length, x: u.armoryGrp.x, sx: u.armoryGrp.scaleX, a: u.armoryGrp.alpha }; });
-      check('transition ' + sty + ': swipe left/right works and leaves nothing behind (tabs worked above)', swA === 'gear' && swB === 'leader' && endS.ghosts === 0 && endS.x === 0 && endS.sx === 1 && endS.a === 1, JSON.stringify([swA, swB, endS]));
+      check('cube: swipe left/right works and leaves nothing behind (tabs worked above)', swA === 'gear' && swB === 'leader' && endS.ghosts === 0 && endS.x === 0 && endS.sx === 1 && endS.a === 1, JSON.stringify([swA, swB, endS]));
     }
-    await ev(() => { __BD.ui().transitionStyle = undefined; });
     await click('Beacon Call', { kind: 'tab', wait: 900 }); await waitTrue(() => !__BD.ui().armoryTurn);
     // pull animation: card backs per banner, big cards, Reveal All
     await ev(() => { __BD.store.state.resources.cores = 30; __BD.ui().renderScreen(); }); await sleep(300);

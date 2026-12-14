@@ -14,17 +14,8 @@ function tabIndex(st) {
   return st.armoryTab === 'gear' ? 1 : 0;
 }
 const VIEW_W = 720;
-// Three switch styles, picked with ?transition=1|2|3 (no parameter = 1). All three work on the same two faces:
-// the old face is lifted into a ghost, the new face is built in place, and the ghost is destroyed at the end.
-//   1  Push: both screens slide together, ease-out, ~320 ms.
-//   2  Cube: a face-turn with depth: the far face shrinks and darkens as it turns away, the cube pulls back a little.
-//   3  Fade-through: the old screen fades and settles back (to 0.96) while the new one fades in from 1.04.
-const TRANSITIONS = { 1: { ms: 320, ease: 'Cubic.easeOut' }, 2: { ms: 480, ease: 'Sine.easeInOut' }, 3: { ms: 380, ease: 'Sine.easeInOut' } };
-export function transitionStyle(ui) {
-  const q = ui.transitionStyle ?? (typeof window !== 'undefined' ? new URLSearchParams(window.location?.search ?? '').get('transition') : null);
-  return TRANSITIONS[q] ? Number(q) : 1;
-}
-const smooth = (x) => { const k = Math.min(1, Math.max(0, x)); return k * k * (3 - 2 * k); };
+// Switching tabs/banners is a cube face-turn: the far face shrinks and darkens as it turns away, the cube pulls back a little.
+const TURN_MS = 480;
 
 // Switch what the Armory shows, as a turn of a cube from one face to the next. The old view turns
 // away while the new one turns in, in one motion (direction follows the tab order). Both faces are
@@ -37,15 +28,14 @@ export function navTo(ui, api, st, apply) {
   const after = tabIndex(st);
   if (after === before) { api.rerender(); return; }
   const dir = after > before ? 1 : -1;
-  const style = transitionStyle(ui);
-  const turn = startTurn(ui, dir, style);
+  const turn = startTurn(ui, dir);
   api.rerender(); // builds the new face (renderArmory adopts the turn and sets its start pose)
   if (turn) {
     // the rebuild is the heavy frame: start the clock on the next one so the turn is not eaten by it
     turn.timer = ui.time.delayedCall(0, () => {
       if (ui.armoryTurn !== turn) return;
       turn.tween = ui.tweens.add({
-        targets: turn, p: 1, duration: TRANSITIONS[style].ms, ease: TRANSITIONS[style].ease,
+        targets: turn, p: 1, duration: TURN_MS, ease: 'Sine.easeInOut',
         onUpdate: () => {
           // the screen was closed or swapped under us, or the new face is gone: drop the old face now
           if (ui.armoryTurn !== turn || ui.screen?.id !== 'armory' || !ui.armoryGrp?.active) { endTurn(ui); return; }
@@ -59,7 +49,7 @@ export function navTo(ui, api, st, apply) {
 }
 
 // lift the current face out of the screen into a ghost container that holds only that face
-function startTurn(ui, dir, style = 1) {
+function startTurn(ui, dir) {
   const g = ui.armoryGrp;
   if (!g || !g.active || !g.parentContainer || REDUCED_MOTION) return null;
   const par = g.parentContainer, ty = par.getWorldTransformMatrix().ty;
@@ -73,7 +63,7 @@ function startTurn(ui, dir, style = 1) {
   const off = (o) => { o.disableInteractive?.(); o.list?.forEach(off); };
   off(gh); gh.setActive(false);
   ui.armoryGrp = null;
-  const turn = { dir, style, p: 0, gh, mg, out: g, tween: null, timer: null };
+  const turn = { dir, p: 0, gh, mg, out: g, tween: null, timer: null };
   ui.armoryTurn = turn;
   return turn;
 }
@@ -93,21 +83,6 @@ function poseTurn(ui, shade = true) {
   const t = ui.armoryTurn, nw = ui.armoryGrp;
   if (!t || !nw?.active) return;
   const top = ui.armoryTop ?? ui.area.y, ar = ui.area, cy = top + (ar.y + ar.h - top) / 2;
-  // a face centred at screen x = cx, scaled (sx, sy) about the middle of the view area (the container's origin is its corner)
-  const put = (f, cx, sx, sy, a = 1) => f.setPosition(cx - (VIEW_W / 2) * sx, cy * (1 - sy)).setScale(sx, sy).setAlpha(a);
-  if (t.style === 1) { // push: the new face is exactly one screen behind the old one, both ease together
-    const oc = VIEW_W / 2 - t.dir * VIEW_W * t.p;
-    put(t.out, oc, 1, 1); put(nw, oc + t.dir * VIEW_W, 1, 1);
-    ui.armoryOnPose?.(t, nw);
-    return;
-  }
-  if (t.style === 3) { // fade-through with scale: old fades out and settles back, new fades in from slightly big
-    const so = 1 - 0.04 * t.p, sn = 1.04 - 0.04 * t.p;
-    put(t.out, VIEW_W / 2, so, so, 1 - smooth(t.p / 0.6));
-    put(nw, VIEW_W / 2, sn, sn, smooth((t.p - 0.35) / 0.65));
-    ui.armoryOnPose?.(t, nw);
-    return;
-  }
   // cube: the old face turns away around the shared corner while the new one turns in. The face turning away
   // shrinks (far side), the whole cube pulls back a little, and the far face darkens.
   const th = t.p * Math.PI / 2, co = Math.max(0.001, Math.cos(th)), si = Math.max(0.001, Math.sin(th));
@@ -378,7 +353,7 @@ function renderRecruit(ui, c, a, api, st, y0) {
 
   // --- layout (pull buttons sit right under the featured item; pity lines and odds go below them)
   const fid = GACHA.featured[bid], FD = isL ? LEADERS[fid] : GEAR[fid], FR = RARITY[FD.rarity];
-  const hw = 640, hx = isL ? 16 : 64, hy = y0 + 4;
+  const hw = 688, hx = 16, hy = y0 + 4;
   const sx = hx + 14, sw = hw - 28, sy = hy + 14;
   // v4: the pool grid is gone from both banners. The card keeps its old footprint (1004 tall, both
   // banners alike) and the freed room goes to a taller banner scene and a bigger featured spotlight.
@@ -390,16 +365,7 @@ function renderRecruit(ui, c, a, api, st, y0) {
   const oddsLinkY = yb + 150;
   const oy = oddsLinkY + 36;                   // odds strip
 
-  // --- banner card (the other banner peeks in at the side)
-  const px = isL ? hx + hw + 12 : 16, pw = 36;
-  const pg = ui.add.graphics(); c.add(pg);
-  drawFrame(pg, px, hy + 24, pw + 14, hh - 48, { cut: 8, studs: false, top: 0x10151c, bot: 0x07090d });
-  const pimg = ui.add.image(px + 25, hy + hh / 2, isL ? 'ob-chest-open' : 'banner-beacon-call');
-  if (pimg.width > 1) pimg.setScale(Math.min(150 / pimg.width, 220 / pimg.height)).setAlpha(0.28).setCrop(pimg.width / 2 - 34 / pimg.scaleX, 0, 68 / pimg.scaleX, pimg.height);
-  c.add(pimg);
-  c.add(text(ui, px + 25, hy + hh / 2, GACHA.banners[other].name.toUpperCase(), 22, '#ffd27f', { fontFamily: TITLE_FONT, fontStyle: 'bold', letterSpacing: 4, stroke: '#05070a', strokeThickness: 4 }).setOrigin(0.5).setAngle(isL ? -90 : 90).setAlpha(0.85));
-  tapZone(ui, c, px, hy + 24, pw + 14, hh - 48, () => go(other), `banner-peek-${other}`);
-
+  // --- banner card (the whole width; the other banner is one cube turn away: tab or swipe)
   const fr = ui.add.graphics(); c.add(fr);
   drawFrame(fr, hx, hy, hw, hh, { cut: 14, studs: true });
   (isL ? sceneLeader : sceneGear)(ui, c, sx, sy, sw, sh);
