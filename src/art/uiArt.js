@@ -23,6 +23,12 @@ import chestGold from './ui/chest-gold.webp';
 import chestBronzeOpen from './ui/chest-bronze-open.webp';
 import chestSilverOpen from './ui/chest-silver-open.webp';
 import chestGoldOpen from './ui/chest-gold-open.webp';
+// chest rig for the Armory Forge pull (tools/process_chest_lid.py): lid and body cut along the real seam, the lid's underside, soft light
+import chestGoldLid from './ui/chest-gold-lid.webp';
+import chestGoldBody from './ui/chest-gold-body.webp';
+import chestLidInner from './ui/chest-lid-inner.webp';
+import chestGlow from './ui/chest-glow.webp';
+import chestRays from './ui/chest-rays.webp';
 import bannerBeaconSurge from './ui/banner-beacon-surge.webp';
 import bannerRiftHunt from './ui/banner-rift-hunt.webp';
 // Stage 9: painted troop figures + Beacon Call recruit banner (tools/process_stage9.py)
@@ -48,5 +54,5 @@ export const UI_ART_URLS = {
   'nav-squads': navSquads, 'nav-more': navMore,
   'hud-base-emblem': hudBaseEmblem, 'more-research': moreResearch, 'more-events': moreEvents, 'hud-energy': hudEnergy, 'hud-alloy': hudAlloy, 'hud-shards': hudShards,
   'hud-core': hudCore, 'hud-power': hudPower,
-  'hud-missions': hudMissions, 'rift-mark': riftMark, 'exchange': exchange, 'hud-stamina': hudStamina, 'chest-bronze': chestBronze, 'chest-silver': chestSilver, 'chest-gold': chestGold, 'chest-bronze-open': chestBronzeOpen, 'chest-silver-open': chestSilverOpen, 'chest-gold-open': chestGoldOpen, 'banner-beacon-surge': bannerBeaconSurge, 'banner-rift-hunt': bannerRiftHunt,
+  'hud-missions': hudMissions, 'rift-mark': riftMark, 'exchange': exchange, 'hud-stamina': hudStamina, 'chest-gold-lid': chestGoldLid, 'chest-gold-body': chestGoldBody, 'chest-lid-inner': chestLidInner, 'chest-glow': chestGlow, 'chest-rays': chestRays, 'chest-bronze': chestBronze, 'chest-silver': chestSilver, 'chest-gold': chestGold, 'chest-bronze-open': chestBronzeOpen, 'chest-silver-open': chestSilverOpen, 'chest-gold-open': chestGoldOpen, 'banner-beacon-surge': bannerBeaconSurge, 'banner-rift-hunt': bannerRiftHunt,
 };
