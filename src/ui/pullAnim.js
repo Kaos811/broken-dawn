@@ -2,7 +2,8 @@
 //   Beacon Call (leaders): "Option A: Beacon Beam". The Beacon spire charges (motes spiral in, rings
 //   tighten, it shakes), fires a beam, and the cards drop face-down.
 //   Armory Forge (gear): "Option B: Forge Burst". The gold chest rattles and heats up, light leaks from
-//   the seam, the lid cracks and then lifts off in a burst of light and sparks, and the cards fly out.
+//   under the lid, then the lid hinges open on its BACK edge (the painted lid is its own piece, foreshortened
+//   as it swings up and back) while light pours out of the gap; the cards rise out of the chest.
 // After that both play the same way: the cards flip one at a time. Epic and Legendary build a colour
 // flare first, then pop up big so the card is easy to read on a phone. Beacon Call uses the
 // Beacon-sigil card back, Armory Forge the forge-crest back. All sounds are synthesized in audio.js ($0).
@@ -19,6 +20,8 @@ const ORDER = ['common', 'rare', 'epic', 'legendary'];
 const TEAL = 0x5fe8e6;
 // Forge chest geometry (game px): the closed chest art is 128x92, cut into lid (top 43 rows) and body
 const CHEST_S = 2.7, CHEST_SPLIT = 43, CHEST_BOT = 500, SEAM_Y = CHEST_BOT - (92 - CHEST_SPLIT) * CHEST_S;
+// the lid is hinged along its BACK edge (the top of the lid art, seen from the front): HINGE_Y is where it pivots
+const HINGE_Y = CHEST_BOT - 92 * CHEST_S, LID_H = CHEST_SPLIT * CHEST_S;
 
 export function playPull(ui, results) {
   ui.closeModal(true);
@@ -51,22 +54,24 @@ export function playPull(ui, results) {
   const rings = ui.add.graphics().setBlendMode('ADD');
   let spire, spireHot, forge = null;
   if (isGear) {
-    // the gold chest in two halves (body + lid) so the lid can really lift: frames cut from one texture
+    // the gold chest as body + lid (frames cut from one texture); the lid is a separate painted piece hinged on its back edge
     const tex = ui.textures.get('chest-gold');
     if (!tex.has('bd-lid')) { tex.add('bd-lid', 0, 0, 0, 128, CHEST_SPLIT); tex.add('bd-body', 0, 0, CHEST_SPLIT, 128, 92 - CHEST_SPLIT); }
     const bodyIm = ui.add.image(0, 0, 'chest-gold', 'bd-body').setOrigin(0.5, 1).setScale(CHEST_S);
     const bodyHot = ui.add.image(0, 0, 'chest-gold', 'bd-body').setOrigin(0.5, 1).setScale(CHEST_S).setBlendMode('ADD').setTint(EMBER).setAlpha(0);
     const chestC = ui.add.container(SX, CHEST_BOT).add([bodyIm, bodyHot]);
-    const lidIm = ui.add.image(0, 0, 'chest-gold', 'bd-lid').setOrigin(0.5, 1).setScale(CHEST_S);
-    const lidHot = ui.add.image(0, 0, 'chest-gold', 'bd-lid').setOrigin(0.5, 1).setScale(CHEST_S).setBlendMode('ADD').setTint(EMBER).setAlpha(0);
-    const lidC = ui.add.container(SX, SEAM_Y).add([lidIm, lidHot]);
-    // the open chest (crystals and coins) waits underneath and takes over as the lid lifts
+    // the lid pivots on its back edge: its origin is the TOP of the lid art, so squashing it in Y swings the front edge up and back
+    const lidIm = ui.add.image(0, 0, 'chest-gold', 'bd-lid').setOrigin(0.5, 0).setScale(CHEST_S);
+    const lidHot = ui.add.image(0, 0, 'chest-gold', 'bd-lid').setOrigin(0.5, 0).setScale(CHEST_S).setBlendMode('ADD').setTint(EMBER).setAlpha(0);
+    const lidC = ui.add.container(SX, HINGE_Y).add([lidIm, lidHot]);
+    // the open chest (open lid, crystals and coins) waits underneath and takes over once the lid has swung back
     const openC = ui.add.image(SX, CHEST_BOT, 'chest-gold-open').setOrigin(0.5, 1).setScale(CHEST_S).setAlpha(0);
-    // light that leaks out of the seam before the lid goes
+    // light that leaks out of the gap under the lid: a soft glow, a thin line, and the lit opening itself
     const seamGlow = ui.add.image(SX, SEAM_Y - 2, 'glow-white').setTint(0xffd27f).setBlendMode('ADD').setScale(0.3, 0.12).setAlpha(0);
     const seamLine = ui.add.rectangle(SX, SEAM_Y - 3, 10, 3, 0xffd98a, 1).setBlendMode('ADD').setAlpha(0);
-    c.add([halo, openC, chestC, seamGlow, seamLine, lidC, rings]);
-    forge = { bodyIm, bodyHot, chestC, lidIm, lidHot, lidC, openC, seamGlow, seamLine };
+    const gap = ui.add.graphics();
+    c.add([halo, openC, chestC, gap, seamGlow, seamLine, lidC, rings]);
+    forge = { bodyIm, bodyHot, chestC, lidIm, lidHot, lidC, openC, seamGlow, seamLine, gap };
     spire = chestC; spireHot = bodyHot;
   } else {
     spire = ui.add.image(SX, SY, 'art-beacon');
@@ -75,7 +80,7 @@ export function playPull(ui, results) {
     c.add([halo, spire, spireHot, rings]);
   }
   ui.revealForge = forge; // (tests look at the chest parts)
-  const fxObjs = isGear ? [halo, forge.chestC, forge.lidC, forge.openC, forge.seamGlow, forge.seamLine, rings, bgGlow] : [halo, spire, spireHot, rings, bgGlow];
+  const fxObjs = isGear ? [halo, forge.chestC, forge.lidC, forge.openC, forge.seamGlow, forge.seamLine, forge.gap, rings, bgGlow] : [halo, spire, spireHot, rings, bgGlow];
 
   // --- cards
   const CW = single ? 300 : 156, CH = Math.round(CW * 1.4);
@@ -117,6 +122,16 @@ export function playPull(ui, results) {
   }, { style: 'gold', size: 26 });
   c.add(btn);
 
+  // the lit opening between the body and the lid's front edge (a trapezoid, dark teal at the back, bright gold at the lip)
+  function drawGap(h, dx = 0, dy = 0, k = 1) {
+    const g = forge.gap; g.clear();
+    if (h < 1.5) return;
+    const y1 = SEAM_Y + dy, y0 = y1 - h, hw1 = 138, hw0 = Math.max(70, hw1 - h * 0.22), x = SX + dx;
+    const top = lerpC(0x0a2e34, 0xe9a845, Math.min(1, k * 0.6)), bot = lerpC(0xffc45a, 0xfff0c4, Math.min(1, k * 0.6));
+    g.fillGradientStyle(top, top, bot, bot, 1, 1, 1, 1).fillTriangle(x - hw0, y0, x + hw0, y0, x - hw1, y1);
+    g.fillGradientStyle(top, bot, bot, bot, 1, 1, 1, 1).fillTriangle(x + hw0, y0, x + hw1, y1, x - hw1, y1);
+  }
+
   // ---------------------------------------------------------------- anticipation
   const sparks = [];
   const ch = { v: 0 };
@@ -140,15 +155,19 @@ export function playPull(ui, results) {
         const v = ch.v;
         halo.setAlpha(0.1 + v * 0.8).setScale(3 + v * 3.2);
         if (isGear) {
-          // the chest rattles harder and glows hotter; light leaks from the seam and the lid starts to crack
+          // the chest rattles harder and glows hotter; the lid starts to hinge up at the FRONT (the back edge stays put)
+          // and light leaks out of the widening gap
           const f = forge, tt = (ui.time.now - antStart) / 1000, amp = v * v * 7;
           const jx = Math.sin(tt * 70) * amp * 0.5, jy = -Math.abs(Math.sin(tt * 22)) * v * 6;
-          f.chestC.setPosition(SX + jx, CHEST_BOT + jy * 0.4);
-          const crack = Math.max(0, v - 0.45) / 0.55; // the lid only starts to lift in the last half
-          f.lidC.setPosition(SX + jx, SEAM_Y + jy - crack * crack * 11).setAngle(Math.sin(tt * 18) * v * v * 1.6);
+          const crack = Math.max(0, v - 0.4) / 0.6; // the lid only starts to lift in the last part
+          const sy = 1 - crack * crack * 0.12, gapH = LID_H * (1 - sy), by = jy * 0.4;
+          f.chestC.setPosition(SX + jx, CHEST_BOT + by);
+          f.lidC.setPosition(SX + jx, HINGE_Y + by).setScale(1, sy).setAngle(Math.sin(tt * 18) * v * v * 0.9);
           f.bodyHot.setAlpha(v * 0.6); f.lidHot.setAlpha(v * 0.6);
-          f.seamGlow.setAlpha(Math.min(1, v * 1.3)).setScale(0.3 + v * 1.7, 0.12 + v * 0.35).setY(SEAM_Y - 2 + jy - crack * crack * 5);
-          f.seamLine.setAlpha(Math.min(0.9, v * 1.1)).setSize(40 + 250 * v, 2 + crack * crack * 7).setY(SEAM_Y - 3 + jy - crack * crack * 5);
+          drawGap(gapH, jx, by, v);
+          const fy = SEAM_Y + by - gapH;
+          f.seamGlow.setAlpha(Math.min(1, v * 1.3)).setPosition(SX + jx, fy - 2).setScale(0.3 + v * 1.7, 0.12 + v * 0.3);
+          f.seamLine.setAlpha(Math.min(0.9, v * 1.1)).setSize(40 + 250 * v, 2 + crack * 4).setPosition(SX + jx, fy - 1);
           return;
         }
         spireHot.setAlpha(v * 0.7);
@@ -182,7 +201,7 @@ export function playPull(ui, results) {
     rings.clear();
     audio.play('beam', { gap: 0 }); audio.haptic([20, 30, 60]);
     const beamCol = best === 3 ? 0xffd27f : 0x8ff8f2;
-    const flash = ui.add.rectangle(W / 2, H / 2, W, H, best === 3 ? 0xfff0c8 : 0xffffff, isGear ? 0.4 : 0.55); c.add(flash);
+    const flash = ui.add.rectangle(W / 2, H / 2, W, H, best === 3 ? 0xfff0c8 : 0xffffff, isGear ? 0.12 : 0.55); c.add(flash);
     tw({ targets: flash, alpha: 0, duration: 340, ease: 'Quad.easeOut', onComplete: () => flash.destroy() });
     if (isGear) forgeBurst(); else {
       const outer = ui.add.image(SX, tipY / 2, 'glow-white').setTint(beamCol).setBlendMode('ADD').setScale(1.9, (tipY / 128) * 1.5).setAlpha(0.95);
@@ -201,41 +220,57 @@ export function playPull(ui, results) {
       spireHot.setAlpha(0.8); tw({ targets: spireHot, alpha: 0, duration: 500 });
     }
     // cards drop out of the beam, one after another
-    const step = single ? 0 : 70, t0 = 150;
+    // Forge: the cards wait for the lid to swing open, then rise out one after another
+    const step = isGear ? (single ? 0 : 120) : single ? 0 : 70, t0 = isGear ? 500 : 150;
     cards.forEach((cd, k) => later(t0 + k * step, () => dropCard(cd, fast)));
-    const dropEnd = t0 + (cards.length - 1) * step + 700;
+    const dropEnd = t0 + (cards.length - 1) * step + (isGear ? (single ? 1750 : 1150) : 700);
     later(dropEnd + 250, startFlips);
   }
 
-  // Forge Burst: the lid is blown off the chest by a column of light. The lid lifts and tips back (it
-  // squashes as it turns away), fades as the open chest (crystals and coins) takes over, and sparks fountain up.
+  // Forge Burst: the lid swings up and back on its BACK hinge. Seen from the front it foreshortens (the front edge
+  // sweeps up toward the hinge line, the lid darkens as it turns away) while light pours out of the widening gap.
+  // Once it is edge-on the painted open chest (open lid, crystals) takes over, and sparks fountain up.
   function forgeBurst() {
     const f = forge, hot = best === 3 ? 0xffd27f : best === 2 ? 0xe0b0ff : 0xffe2a6;
     audio.play('beam', { gap: 0 });
-    f.seamGlow.setAlpha(1); f.seamLine.setAlpha(1);
-    tw({ targets: f.seamLine, alpha: 0, duration: 140 });
-    tw({ targets: f.seamGlow, alpha: 0, duration: 420, delay: 80 });
-    // the lid: from the cracked pose up and back, then gone
-    tw({ targets: f.lidC, y: SEAM_Y - 120, scaleY: 0.38, scaleX: 1.04, angle: -4, duration: 460, ease: 'Cubic.easeOut' });
-    tw({ targets: [f.lidC, f.lidHot], alpha: 0, duration: 240, delay: 230, onComplete: () => f.lidC.setVisible(false) });
-    // the open chest takes over from the body while the light is brightest
-    tw({ targets: f.openC, alpha: 1, duration: 150, delay: 90 });
-    tw({ targets: f.openC, scaleX: CHEST_S * 1.07, scaleY: CHEST_S * 1.07, duration: 330, delay: 90, ease: 'Back.easeOut' });
-    tw({ targets: f.chestC, alpha: 0, duration: 140, delay: 120, onComplete: () => f.chestC.setVisible(false) });
+    const sy0 = f.lidC.scaleY, swing = { p: 0 };
+    tw({
+      targets: swing, p: 1, duration: 560, ease: 'Sine.easeInOut',
+      onUpdate: () => {
+        if (!alive() || !f.lidC.active) return;
+        const p = swing.p, sy = sy0 * (1 - p) + 0.03 * p, gapH = LID_H * (1 - sy);
+        f.lidC.setScale(1 - p * 0.07, sy).setAngle(0);          // the pivot (the hinge line) never moves: only the front edge swings
+        f.lidIm.setTint(lerpC(0xffffff, 0x5a4a30, p));            // it turns away from the light
+        f.lidHot.setAlpha(Math.max(0, 0.6 - p));
+        drawGap(gapH, 0, 0, 1);
+        f.seamGlow.setAlpha(0.85).setPosition(SX, SEAM_Y - gapH - 2).setScale(1.8 + p * 1.2, 0.3 + p * 0.3);
+        f.seamLine.setAlpha(1 - p).setSize(300, 3).setPosition(SX, SEAM_Y - gapH - 1);
+      },
+      onComplete: () => { f.lidC.setVisible(false); f.seamLine.setAlpha(0); },
+    });
+    // edge-on: the painted open chest takes the lid's place (its lid is already standing open behind the body)
+    later(400, () => {
+      f.openC.setScale(CHEST_S * 0.97, CHEST_S * 0.86);
+      tw({ targets: f.openC, alpha: 1, duration: 130 });
+      tw({ targets: f.openC, scaleX: CHEST_S, scaleY: CHEST_S, duration: 300, ease: 'Back.easeOut' });
+      tw({ targets: f.chestC, alpha: 0, duration: 120, onComplete: () => f.chestC.setVisible(false) });
+      tw({ targets: f.gap, alpha: 0, duration: 200 });
+      tw({ targets: f.seamGlow, alpha: 0, duration: 420 });
+    });
     f.bodyHot.setAlpha(0.9); tw({ targets: f.bodyHot, alpha: 0, duration: 400 });
-    // light column + bloom out of the opening
-    const col = ui.add.image(SX, SEAM_Y - 150, 'glow-white').setTint(hot).setBlendMode('ADD').setScale(1.5, 4.2).setAlpha(0.95);
-    const core = ui.add.rectangle(SX, SEAM_Y - 140, 26, 340, 0xffffff, 1).setBlendMode('ADD');
-    const bloom = ui.add.image(SX, SEAM_Y - 20, 'glow-white').setTint(hot).setBlendMode('ADD').setScale(4).setAlpha(0.9);
+    // light spilling up out of the opening: a column that grows from the gap, plus a bloom at the lip
+    const col = ui.add.image(SX, SEAM_Y - 40, 'glow-white').setTint(hot).setBlendMode('ADD').setScale(1.4, 0.5).setAlpha(0.9);
+    const core = ui.add.rectangle(SX, SEAM_Y - 30, 18, 40, 0xffffff, 0.7).setBlendMode('ADD');
+    const bloom = ui.add.image(SX, SEAM_Y - 30, 'glow-white').setTint(hot).setBlendMode('ADD').setScale(2).setAlpha(0.9);
     c.add([col, core, bloom]);
-    tw({ targets: core, scaleX: 2.8, alpha: 0, duration: 650, ease: 'Cubic.easeOut', onComplete: () => core.destroy() });
-    tw({ targets: col, scaleX: 3.2, alpha: 0, duration: 900, ease: 'Cubic.easeOut', onComplete: () => col.destroy() });
+    tw({ targets: col, y: SEAM_Y - 150, scaleY: 4.2, scaleX: 3.2, alpha: 0, duration: 1000, ease: 'Cubic.easeOut', onComplete: () => col.destroy() });
+    tw({ targets: core, y: SEAM_Y - 150, scaleY: 8, scaleX: 2.6, alpha: 0, duration: 700, ease: 'Cubic.easeOut', onComplete: () => core.destroy() });
     tw({ targets: bloom, scale: 9, alpha: 0, duration: 800, ease: 'Cubic.easeOut', onComplete: () => bloom.destroy() });
     // sparks fountain: gold, ember and teal (crystal glints), thrown up then falling back
-    const fount = ui.add.particles(SX, SEAM_Y - 10, 'spark', { speed: { min: 260, max: 800 }, angle: { min: -128, max: -52 }, gravityY: 980, lifespan: 1500, scale: { start: 1.7, end: 0 }, tint: [0xffd27f, EMBER, TEAL, 0xffffff], blendMode: 'ADD', emitting: false });
-    c.add(fount); fount.explode(70);
-    later(260, () => fount.explode(34)); later(520, () => fount.explode(20));
-    tw({ targets: f.openC, alpha: 0.3, duration: 800, delay: 1000 });
+    const fount = ui.add.particles(SX, SEAM_Y - 30, 'spark', { speed: { min: 260, max: 760 }, angle: { min: -122, max: -58 }, gravityY: 980, lifespan: 1400, scale: { start: 1.6, end: 0 }, tint: [0xffd27f, EMBER, TEAL, 0xffffff], blendMode: 'ADD', emitting: false });
+    c.add(fount); fount.explode(46);
+    later(200, () => fount.explode(30)); later(420, () => fount.explode(18));
+    tw({ targets: f.openC, alpha: 0.35, duration: 800, delay: 1900 });
     tw({ targets: halo, alpha: 0.18, duration: 800, delay: 200 });
     tw({ targets: bgGlow, alpha: 0.12, duration: 800 });
   }
@@ -245,13 +280,26 @@ export function playPull(ui, results) {
     cd.landed = true;
     const h = cd.holder;
     if (isGear) {
-      // cards are thrown out of the open chest: up and out in an arc, then they settle in the grid
-      h.setPosition(SX, SEAM_Y - 20).setAlpha(0).setScale(0.35).setAngle(cd.i % 2 ? -50 : 50);
+      // the card RISES out of the chest: it starts inside, hidden behind the front wall (clipped at the chest's front rim),
+      // slides up out of the opening, hovers (single pull), then flies to its place in the grid, ready to flip
+      const n = results.length, riseY = single ? 262 : SEAM_Y - 110 - (cd.i % 2) * 16, riseS = single ? 0.52 : 0.4;
+      const rx = single ? SX : SX + (cd.i - (n - 1) / 2) * 15;
+      const fly = () => {
+        if (!alive() || !h.active) return;
+        if (cd.mg) { h.clearMask(); cd.mg.destroy(); cd.mg = null; }
+        c.bringToTop(h);
+        tw({ targets: cd.glow, alpha: 0, duration: 300 });
+        tw({ targets: h, x: cd.cx, y: cd.cy, scale: 1, duration: fast ? 230 : 640, ease: 'Sine.easeInOut', onComplete: () => audio.play('land', { gap: 40 }) });
+      };
       ui.tweens.killTweensOf(h);
-      tw({ targets: h, alpha: 1, duration: 120 });
-      const peak = Math.min(cd.cy, SEAM_Y - 150) - 40;
-      tw({ targets: h, y: peak, duration: fast ? 110 : 260, ease: 'Quad.easeOut', onComplete: () => tw({ targets: h, y: cd.cy, duration: fast ? 140 : 420, ease: 'Bounce.easeOut', onComplete: () => audio.play('land', { gap: 40 }) }) });
-      tw({ targets: h, x: cd.cx, scale: 1, angle: 0, duration: fast ? 250 : 680, ease: 'Sine.easeOut' });
+      if (fast) { h.setPosition(rx, riseY).setAlpha(1).setScale(riseS); fly(); return; }
+      h.setPosition(rx, SEAM_Y + 80).setAlpha(1).setScale(0.28).setAngle(0);
+      cd.mg = ui.make.graphics({}, false).fillRect(0, 0, W, SEAM_Y - 4);
+      h.setMask(cd.mg.createGeometryMask());
+      c.moveTo(h, c.getIndex(forge.openC) + 1);        // in front of the open chest's inside, but clipped behind its front wall
+      audio.play('land', { gap: 40 });
+      tw({ targets: cd.glow, alpha: 0.7, duration: 300 });
+      tw({ targets: h, y: riseY, scale: riseS, duration: single ? 560 : 380, ease: 'Cubic.easeOut', onComplete: () => { if (alive() && h.active) tw({ targets: h, alpha: 1, duration: single ? 460 : 1, onComplete: fly }); } });
       return;
     }
     h.setPosition(SX, -CH).setAlpha(0).setScale(0.55).setAngle(cd.i % 2 ? -38 : 38);
@@ -301,6 +349,7 @@ export function playPull(ui, results) {
   function flip(cd, fast = false) {
     if (cd.shown || !cd.holder.active) return;
     cd.shown = true;
+    if (cd.mg) { cd.holder.clearMask(); cd.mg.destroy(); cd.mg = null; } // (still clipped inside the chest: let it out)
     const rar = cd.r.rarity, big = rar === 'legendary' || rar === 'epic', leg = rar === 'legendary';
     const S = single ? 1.08 : leg ? 1.85 : rar === 'epic' ? 1.6 : 1.42;
     const tx = Phaser.Math.Clamp(cd.cx, (CW * S) / 2 + 14, W - (CW * S) / 2 - 14);
@@ -373,7 +422,7 @@ export function playPull(ui, results) {
       phase = 'drop';
       if (isGear) { // the chest has not opened yet: open it at once
         ui.tweens.killTweensOf([forge.chestC, forge.lidC, forge.openC, forge.seamGlow, forge.seamLine]);
-        forge.chestC.setVisible(false); forge.lidC.setVisible(false); forge.seamGlow.setAlpha(0); forge.seamLine.setAlpha(0); forge.openC.setAlpha(1);
+        forge.gap.clear(); forge.chestC.setVisible(false); forge.lidC.setVisible(false); forge.seamGlow.setAlpha(0); forge.seamLine.setAlpha(0); forge.openC.setAlpha(1);
       }
       sparks.forEach((s) => s.destroy());
       tw({ targets: fxObjs, alpha: 0.2, duration: 200 });

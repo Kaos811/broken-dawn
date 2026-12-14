@@ -759,15 +759,19 @@ async function runStage2(url, label, takeShots) {
     check('pull animation closes', await ev(() => __BD.ui().reveal === null));
     await click('Armory Forge', { kind: 'tab', wait: 600 });
     await ev(() => { __BD.store.state.resources.cores = 30; __BD.ui().renderScreen(); }); await sleep(300);
+    // sampler: the lid must HINGE (its pivot stays on the back edge while its front edge swings up: scaleY falls, y never slides),
+    // and the card must rise out of the chest (clipped inside it first) before it flies to its place
+    await ev(() => { window.__fs = { yMin: 1e9, yMax: -1e9, syMin: 1, gapMax: 0, openMax: 0, rise: false, riseMask: false, free: false }; clearInterval(window.__fsT); window.__fsT = setInterval(() => { const u = __BD.ui(), f = u.revealForge, s = window.__fs; if (f && f.lidC.visible) { s.yMin = Math.min(s.yMin, f.lidC.y); s.yMax = Math.max(s.yMax, f.lidC.y); s.syMin = Math.min(s.syMin, f.lidC.scaleY); } if (f) s.openMax = Math.max(s.openMax, f.openC.alpha); const cd = u.revealCards?.[0]; if (cd) { if (cd.mg && cd.holder.y < 440) { s.rise = true; s.riseMask = true; } if (s.riseMask && !cd.mg) s.free = true; } }, 8); });
     await click('Pull x1  ·  1 Core', { wait: 700 });
     const rv2 = await ev(() => { const u = __BD.ui(); return { n: u.revealCards?.length, back: u.revealCards?.[0]?.back.texture.key, w: Math.round(u.revealCards?.[0]?.back.displayWidth) }; });
     const fg0 = await ev(() => { const f = __BD.ui().revealForge; return f ? { lid: f.lidC.visible, open: f.openC.alpha, y: f.lidC.y } : null; });
     check('Armory Forge pull shows the chest (lid on, chest closed) while it charges; Beacon Call has none', !!fg0 && fg0.lid && fg0.open === 0, JSON.stringify(fg0));
     await sleep(650);
     const fg1 = await ev(() => { const f = __BD.ui().revealForge; return f ? { lid: f.lidC.visible, ly: f.lidC.y, seam: f.seamGlow.alpha } : null; });
-    await sleep(700);
-    const fg2 = await ev(() => { const f = __BD.ui().revealForge; return f ? { lidY: f.lidC.y, lidA: f.lidC.alpha, lidS: f.lidC.scaleY, open: f.openC.alpha, body: f.chestC.visible } : null; });
-    check('the chest lid really lifts: it cracks open during the charge, then rises, squashes and fades while the open chest takes over', !!fg1 && fg1.seam > 0.3 && !!fg2 && fg2.open > 0.5 && fg2.lidY < 330 && fg2.lidS < 0.6, JSON.stringify([fg1, fg2]));
+    for (let i = 0; i < 60 && !(await ev(() => window.__fs.free)); i++) await sleep(150);
+    const fs = await ev(() => { clearInterval(window.__fsT); return window.__fs; });
+    check('the chest lid hinges open on its back edge: light leaks first, the pivot never slides, the front edge swings up (scaleY falls), then the open chest takes over', !!fg1 && fg1.seam > 0.3 && fs.syMin < 0.6 && fs.yMax - fs.yMin < 12 && fs.yMin > 245 && fs.yMax < 262 && fs.openMax > 0.9, JSON.stringify([fg1, fs]));
+    check('the card rises out of the chest (clipped inside it, then freed) before it flies to its place', fs.rise && fs.riseMask && fs.free, JSON.stringify(fs));
     check('Armory Forge pull uses the forge-crest card back (x1, big card)', rv2.n === 1 && rv2.back === 'cardback-gear' && rv2.w >= 280, JSON.stringify(rv2));
     await ev(() => __BD.ui().closeReveal()); await sleep(300);
     await click('Beacon Call', { kind: 'tab', wait: 600 });
