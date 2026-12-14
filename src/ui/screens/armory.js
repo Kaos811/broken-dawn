@@ -13,7 +13,18 @@ function tabIndex(st) {
   if (st.armoryTab === 'missing') return (st.missingFrom === 'gear' ? 1 : 0) + 0.5;
   return st.armoryTab === 'gear' ? 1 : 0;
 }
-const SLIDE_MS = 420, VIEW_W = 720;
+const VIEW_W = 720;
+// Three switch styles, picked with ?transition=1|2|3 (no parameter = 1). All three work on the same two faces:
+// the old face is lifted into a ghost, the new face is built in place, and the ghost is destroyed at the end.
+//   1  Push: both screens slide together, ease-out, ~320 ms.
+//   2  Cube: a face-turn with depth: the far face shrinks and darkens as it turns away, the cube pulls back a little.
+//   3  Fade-through: the old screen fades and settles back (to 0.96) while the new one fades in from 1.04.
+const TRANSITIONS = { 1: { ms: 320, ease: 'Cubic.easeOut' }, 2: { ms: 480, ease: 'Sine.easeInOut' }, 3: { ms: 380, ease: 'Sine.easeInOut' } };
+export function transitionStyle(ui) {
+  const q = ui.transitionStyle ?? (typeof window !== 'undefined' ? new URLSearchParams(window.location?.search ?? '').get('transition') : null);
+  return TRANSITIONS[q] ? Number(q) : 1;
+}
+const smooth = (x) => { const k = Math.min(1, Math.max(0, x)); return k * k * (3 - 2 * k); };
 
 // Switch what the Armory shows, as a turn of a cube from one face to the next. The old view turns
 // away while the new one turns in, in one motion (direction follows the tab order). Both faces are
@@ -26,14 +37,15 @@ export function navTo(ui, api, st, apply) {
   const after = tabIndex(st);
   if (after === before) { api.rerender(); return; }
   const dir = after > before ? 1 : -1;
-  const turn = startTurn(ui, dir);
+  const style = transitionStyle(ui);
+  const turn = startTurn(ui, dir, style);
   api.rerender(); // builds the new face (renderArmory adopts the turn and sets its start pose)
   if (turn) {
     // the rebuild is the heavy frame: start the clock on the next one so the turn is not eaten by it
     turn.timer = ui.time.delayedCall(0, () => {
       if (ui.armoryTurn !== turn) return;
       turn.tween = ui.tweens.add({
-        targets: turn, p: 1, duration: SLIDE_MS, ease: 'Sine.easeInOut',
+        targets: turn, p: 1, duration: TRANSITIONS[style].ms, ease: TRANSITIONS[style].ease,
         onUpdate: () => {
           // the screen was closed or swapped under us, or the new face is gone: drop the old face now
           if (ui.armoryTurn !== turn || ui.screen?.id !== 'armory' || !ui.armoryGrp?.active) { endTurn(ui); return; }
@@ -47,7 +59,7 @@ export function navTo(ui, api, st, apply) {
 }
 
 // lift the current face out of the screen into a ghost container that holds only that face
-function startTurn(ui, dir) {
+function startTurn(ui, dir, style = 1) {
   const g = ui.armoryGrp;
   if (!g || !g.active || !g.parentContainer || REDUCED_MOTION) return null;
   const par = g.parentContainer, ty = par.getWorldTransformMatrix().ty;
@@ -61,7 +73,7 @@ function startTurn(ui, dir) {
   const off = (o) => { o.disableInteractive?.(); o.list?.forEach(off); };
   off(gh); gh.setActive(false);
   ui.armoryGrp = null;
-  const turn = { dir, p: 0, gh, mg, out: g, tween: null, timer: null };
+  const turn = { dir, style, p: 0, gh, mg, out: g, tween: null, timer: null };
   ui.armoryTurn = turn;
   return turn;
 }
@@ -80,16 +92,35 @@ function veil(face, top, a) {
 function poseTurn(ui, shade = true) {
   const t = ui.armoryTurn, nw = ui.armoryGrp;
   if (!t || !nw?.active) return;
+  const top = ui.armoryTop ?? ui.area.y, ar = ui.area, cy = top + (ar.y + ar.h - top) / 2;
+  // a face centred at screen x = cx, scaled (sx, sy) about the middle of the view area (the container's origin is its corner)
+  const put = (f, cx, sx, sy, a = 1) => f.setPosition(cx - (VIEW_W / 2) * sx, cy * (1 - sy)).setScale(sx, sy).setAlpha(a);
+  if (t.style === 1) { // push: the new face is exactly one screen behind the old one, both ease together
+    const oc = VIEW_W / 2 - t.dir * VIEW_W * t.p;
+    put(t.out, oc, 1, 1); put(nw, oc + t.dir * VIEW_W, 1, 1);
+    ui.armoryOnPose?.(t, nw);
+    return;
+  }
+  if (t.style === 3) { // fade-through with scale: old fades out and settles back, new fades in from slightly big
+    const so = 1 - 0.04 * t.p, sn = 1.04 - 0.04 * t.p;
+    put(t.out, VIEW_W / 2, so, so, 1 - smooth(t.p / 0.6));
+    put(nw, VIEW_W / 2, sn, sn, smooth((t.p - 0.35) / 0.65));
+    ui.armoryOnPose?.(t, nw);
+    return;
+  }
+  // cube: the old face turns away around the shared corner while the new one turns in. The face turning away
+  // shrinks (far side), the whole cube pulls back a little, and the far face darkens.
   const th = t.p * Math.PI / 2, co = Math.max(0.001, Math.cos(th)), si = Math.max(0.001, Math.sin(th));
   const half = VIEW_W / 2, corner = half + half * (Math.cos(th) - Math.sin(th));
   let oldX, newX;
   if (t.dir > 0) { oldX = half - half * (Math.sin(th) + Math.cos(th)); newX = corner; }
   else { oldX = VIEW_W - corner; newX = half - half * (Math.cos(th) + Math.sin(th)); }
-  t.out.setPosition(oldX, 0).setScale(co, 1);
-  nw.setPosition(newX, 0).setScale(si, 1);
+  const back = 1 - 0.06 * Math.sin(2 * th), syO = back * (1 - 0.16 * si), syN = back * (1 - 0.16 * co);
+  t.out.setPosition(oldX, cy * (1 - syO)).setScale(co, syO).setAlpha(1);
+  nw.setPosition(newX, cy * (1 - syN)).setScale(si, syN).setAlpha(1);
+  ui.armoryOnPose?.(t, nw); // (test hook: sees every posed frame)
   if (!shade) return; // (during a rebuild the veil is left out: it must not count as scrollable content)
-  const top = ui.armoryTop ?? ui.area.y;
-  veil(t.out, top, 0.5 * Math.sin(th)); veil(nw, top, 0.5 * Math.cos(th));
+  veil(t.out, top, 0.7 * si); veil(nw, top, 0.7 * co);
 }
 
 // finish a turn: the old face is destroyed, the new one is reset to rest. Nothing is left behind.
@@ -103,7 +134,7 @@ function endTurn(ui) {
   if (t.gh?.scene) { t.gh.clearMask(false); t.gh.destroy(); }
   t.mg?.destroy();
   const g = ui.armoryGrp;
-  if (g?.active) { g.setPosition(0, 0).setScale(1, 1); g.veil?.destroy(); g.veil = null; }
+  if (g?.active) { g.setPosition(0, 0).setScale(1, 1).setAlpha(1).setAngle(0); g.veil?.destroy(); g.veil = null; }
 }
 
 function helpButton(ui, c, a, api, st) {
@@ -618,10 +649,10 @@ function renderGear(ui, c, a, api, st, y0) {
 // Everything you do not own yet, as readable silhouettes. Tap one to jump to the banner that drops it.
 function renderMissing(ui, c, a, api, st, y0) {
   const from = st.missingFrom === 'gear' ? 'gear' : 'leaders';
-  const back = button(ui, 16 + 150, y0 + 32, 300, 64, `‹  Back to ${from === 'gear' ? 'Gear' : 'Leaders'}`, () => navTo(ui, api, st, () => { st.armoryTab = from; }), { style: 'ghost', size: 22 });
+  const back = button(ui, 16 + 130, y0 + 32, 260, 64, `‹  Back to ${from === 'gear' ? 'Gear' : 'Leaders'}`, () => navTo(ui, api, st, () => { st.armoryTab = from; }), { style: 'ghost', size: 22 });
   back.chip = 'missing-back';
   c.add(back);
-  c.add(text(ui, 704, y0 + 32, 'NOT YET FOUND · ' + (from === 'gear' ? 'GEAR' : 'LEADERS'), 25, '#ffd27f', { fontFamily: TITLE_FONT, fontStyle: 'bold', letterSpacing: 2, stroke: '#2e1e06', strokeThickness: 4 }).setOrigin(1, 0.5));
+  c.add(text(ui, 704, y0 + 32, 'NOT YET FOUND · ' + (from === 'gear' ? 'GEAR' : 'LEADERS'), 22, '#ffd27f', { fontFamily: TITLE_FONT, fontStyle: 'bold', letterSpacing: 1, stroke: '#2e1e06', strokeThickness: 4 }).setOrigin(1, 0.5));
   let y = y0 + 90;
   const jump = (kind) => navTo(ui, api, st, () => { st.armoryTab = 'recruit'; st.gachaBanner = kind; });
   // only the collection you came from: Leaders shows unfound leaders, Gear shows unfound gear
