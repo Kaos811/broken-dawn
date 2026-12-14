@@ -166,9 +166,13 @@ function openHelp(ui, api, st) {
       'Duplicate gear stacks as an extra copy, so more squads can wear it at once.',
       'Upgrade an item with Shards from its page.',
       'Gear you have not found yet is listed under "Not yet found".']]],
-    missing: [['NOT YET FOUND', [
-      'These are the leaders and gear you have not found yet, shown as silhouettes.',
-      'Tap one to jump to the banner that can drop it. Beacon Call has the leaders; Armory Forge has the gear.']]],
+    missing: st.missingFrom === 'gear'
+      ? [['NOT YET FOUND · GEAR', [
+        'These are the gear pieces you have not found yet, shown as silhouettes.',
+        'Tap one to jump to Armory Forge, the banner that drops gear.']]]
+      : [['NOT YET FOUND · LEADERS', [
+        'These are the leaders you have not found yet, shown as silhouettes.',
+        'Tap one to jump to Beacon Call, the banner that drops leaders.']]],
     recruit: [
       [bid === 'leader' ? 'BEACON CALL' : 'ARMORY FORGE', [
         bid === 'leader' ? 'Every pull is a leader. Duplicates add a ★ star (up to 5★), then turn into Shards.' : 'Every pull is armor or a weapon. Duplicates stack as an extra copy to equip on more squads.',
@@ -617,13 +621,13 @@ function renderMissing(ui, c, a, api, st, y0) {
   const back = button(ui, 16 + 150, y0 + 32, 300, 64, `‹  Back to ${from === 'gear' ? 'Gear' : 'Leaders'}`, () => navTo(ui, api, st, () => { st.armoryTab = from; }), { style: 'ghost', size: 22 });
   back.chip = 'missing-back';
   c.add(back);
-  c.add(text(ui, 704, y0 + 32, 'NOT YET FOUND', 28, '#ffd27f', { fontFamily: TITLE_FONT, fontStyle: 'bold', letterSpacing: 3, stroke: '#2e1e06', strokeThickness: 4 }).setOrigin(1, 0.5));
+  c.add(text(ui, 704, y0 + 32, 'NOT YET FOUND · ' + (from === 'gear' ? 'GEAR' : 'LEADERS'), 25, '#ffd27f', { fontFamily: TITLE_FONT, fontStyle: 'bold', letterSpacing: 2, stroke: '#2e1e06', strokeThickness: 4 }).setOrigin(1, 0.5));
   let y = y0 + 90;
   const jump = (kind) => navTo(ui, api, st, () => { st.armoryTab = 'recruit'; st.gachaBanner = kind; });
-  const sections = [
-    ['leader', 'LEADERS', LEADER_IDS.filter((id) => !store.state.leaders[id]), LEADERS, (id) => `leader-${id}`, 196],
-    ['gear', 'GEAR', GEAR_IDS.filter((id) => !(store.state.gear[id] > 0)), GEAR, (id) => gearTexture(id), 150],
-  ];
+  // only the collection you came from: Leaders shows unfound leaders, Gear shows unfound gear
+  const sections = from === 'gear'
+    ? [['gear', 'GEAR', GEAR_IDS.filter((id) => !(store.state.gear[id] > 0)), GEAR, (id) => gearTexture(id), 150]]
+    : [['leader', 'LEADERS', LEADER_IDS.filter((id) => !store.state.leaders[id]), LEADERS, (id) => `leader-${id}`, 196]];
   let any = false;
   for (const [kind, label, list, DEF, keyOf, TH] of sections) {
     if (!list.length) continue;
@@ -643,7 +647,7 @@ function renderMissing(ui, c, a, api, st, y0) {
     });
     y += Math.ceil(list.length / 4) * (TH + 72) + 14;
   }
-  if (!any) c.add(text(ui, 36, y + 20, 'You have found everything. Nice work!', 22, PALETTE.textGold, { fontStyle: 'bold' }));
+  if (!any) c.add(text(ui, 36, y + 20, (from === 'gear' ? 'You have found all the gear. Nice work!' : 'You have found every leader. Nice work!'), 22, PALETTE.textGold, { fontStyle: 'bold' }));
 }
 
 export function gearDetail(ui, api, gid) {
